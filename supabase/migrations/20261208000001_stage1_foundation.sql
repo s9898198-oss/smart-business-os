@@ -354,13 +354,32 @@ create policy test_records_read on public.module_test_records for select to auth
 create policy test_records_insert on public.module_test_records for insert to authenticated
   with check (public.can_use_module(tenant_id, module_key) and created_by = auth.uid());
 
+-- =====================================================================
+-- 資料表存取權限（明確列出，不依賴 Supabase「自動開放新資料表」設定）
+-- 先全部收回，再只開放需要的；實際能看到哪幾列仍由上面的 RLS 決定。
+-- =====================================================================
+revoke all on all tables in schema public from anon, authenticated;
+revoke all on all functions in schema public from anon;
+
+-- 伺服器（service_role）：完整權限，只在伺服器端、權限檢查後使用
+grant usage on schema public to service_role, authenticated;
+grant all on all tables in schema public to service_role;
+grant all on all sequences in schema public to service_role;
+grant execute on all functions in schema public to service_role;
+
+-- 登入者：只能讀（RLS 再過濾成自己商家的資料）
+grant select on all tables in schema public to authenticated;
+-- 少數允許的寫入
+grant insert on public.tenants to authenticated;                                   -- 只有平台管理員（RLS）
+grant insert, update, delete on public.tenant_entitlements to authenticated;       -- 只有平台管理員（RLS）
+grant insert on public.module_test_records to authenticated;                       -- 角色可用且授權有效（RLS）
 -- 欄位層級：一般登入者只能改商家的少數欄位（防止老闆自己改狀態或代號）
-revoke update on public.tenants from authenticated;
 grant update (name, contact_phone, contact_email) on public.tenants to authenticated;
-revoke update on public.tenant_branding from authenticated;
 grant update (display_name, primary_color, logo_path) on public.tenant_branding to authenticated;
-revoke insert, update, delete on public.audit_logs from authenticated, anon;
-revoke all on all tables in schema public from anon;
+-- 權限判斷函式
+grant execute on function public.current_aal(), public.is_platform_admin(), public.is_member(uuid),
+  public.has_permission(uuid, text), public.module_active(uuid, text), public.can_use_module(uuid, text)
+  to authenticated;
 
 -- =====================================================================
 -- 新使用者 → 自動建立 profile
@@ -446,4 +465,5 @@ returns jsonb language sql stable security definer set search_path = public as $
       where public.is_member(p_tenant) and public.module_active(p_tenant, m.key)), '[]'::jsonb)
   )
 $$;
-revoke execute on function public.my_tenant_access(uuid) from anon;
+revoke execute on function public.my_tenant_access(uuid) from anon, public;
+grant execute on function public.my_tenant_access(uuid) to authenticated, service_role;
