@@ -29,7 +29,7 @@ export function EntitlementRow({ tenantId, module, ent, today, retained }: { ten
         開通
       </label>
       <label className="flex flex-col gap-1 text-[12px] text-muted-foreground">
-        到期日
+        到期日（空白＝不到期）
         <Input type="date" name="expiresOn" defaultValue={ent?.expires_on ?? ""} aria-label={`${module.name} 到期日`} />
       </label>
       <SubmitButton kind="secondary">儲存</SubmitButton>
