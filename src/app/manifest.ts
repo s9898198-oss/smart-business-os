@@ -1,0 +1,20 @@
+import type { MetadataRoute } from "next";
+
+export default function manifest(): MetadataRoute.Manifest {
+  return {
+    name: "Smart Business OS",
+    short_name: "SBOS",
+    description: "企業智慧經營整合平台",
+    start_url: "/select",
+    scope: "/",
+    display: "standalone",
+    background_color: "#fafafa",
+    theme_color: "#fafafa",
+    lang: "zh-Hant",
+    icons: [
+      { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+      { src: "/icons/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+    ],
+  };
+}

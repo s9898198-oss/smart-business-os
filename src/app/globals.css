@@ -1,26 +1,78 @@
 @import "tailwindcss";
 
+/* 黑白灰設計規範（DESIGN_SYSTEM.md）：灰階為底，只有狀態使用色彩。 */
 :root {
-  --background: #ffffff;
+  --background: #fafafa;
+  --surface: #ffffff;
   --foreground: #171717;
+  --muted: #f5f5f5;
+  --muted-foreground: #737373;
+  --subtle-foreground: #525252;
+  --border: #e5e5e5;
+  --border-strong: #d4d4d4;
+  --ok: #15803d;
+  --warn: #b45309;
+  --danger: #b91c1c;
 }
 
 @theme inline {
   --color-background: var(--background);
+  --color-surface: var(--surface);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-subtle-foreground: var(--subtle-foreground);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-danger: var(--danger);
+
+  /* Smooth UI 元件使用的語意色，對應到本專案灰階 */
+  --color-primary: var(--muted);
+  --color-primary-foreground: var(--foreground);
+  --color-secondary: var(--muted);
+  --color-secondary-foreground: var(--foreground);
+  --color-ring: var(--foreground);
+  --color-brand: var(--foreground);
+  --color-brand-secondary: #262626;
+  --color-brand-ink: var(--foreground);
+  --color-on-brand: #ffffff;
+  --color-thumb: #ffffff;
+  --color-smooth-900: #262626;
+  --color-destructive: var(--danger);
+  --color-destructive-hover: #991b1b;
+  --color-destructive-fg: #ffffff;
+  --color-destructive-ink: var(--danger);
+
+  --font-sans: Inter, "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+  --radius-md: 6px;
+  --radius-lg: 6px;
+  --radius-sm: 4px;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+@utility focus-ring {
+  outline-offset: 2px;
+  &:focus-visible { outline: 2px solid var(--foreground); }
+}
+@utility state-transition {
+  transition: background-color 150ms ease-out, border-color 150ms ease-out;
 }
 
+html { -webkit-text-size-adjust: 100%; }
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 767px) {
+  body { font-size: 15px; }
+}
+a { color: inherit; text-decoration: none; }
+input, select, textarea, button { font: inherit; }
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
