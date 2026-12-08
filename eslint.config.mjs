@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // 第三方元件原始碼（Smooth UI，MIT），保持與上游一致，不套用本專案規則
+    "src/components/smoothui/**",
+    "test-results/**",
   ]),
 ]);
 

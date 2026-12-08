@@ -1,0 +1,81 @@
+"use server";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { sendMail } from "@/lib/mailer";
+import { env } from "@/lib/env";
+import { safeNext } from "@/lib/safe-next";
+import { getSessionUser } from "@/lib/session";
+import { writeAudit } from "@/lib/audit";
+
+export type FormState = { error?: string; ok?: string } | undefined;
+
+export async function login(_: FormState, form: FormData): Promise<FormState> {
+  const email = String(form.get("email") ?? "").trim().toLowerCase();
+  const password = String(form.get("password") ?? "");
+  const next = safeNext(String(form.get("next") ?? ""));
+  if (!email || !password) return { error: "請輸入 Email 和密碼" };
+  const supabase = await createClient();
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error) return { error: "Email 或密碼不正確，或嘗試次數太多，請稍後再試" };
+  redirect(`/mfa?next=${encodeURIComponent(next)}`);
+}
+
+export async function requestPasswordReset(_: FormState, form: FormData): Promise<FormState> {
+  const email = String(form.get("email") ?? "").trim().toLowerCase();
+  if (!z.email().safeParse(email).success) return { error: "Email 格式不正確" };
+  const generic = { ok: "如果這個 Email 有帳號，我們已寄出重設密碼的信，請在 1 小時內點信中的按鈕。" };
+  const admin = createAdminClient();
+  const { data, error } = await admin.auth.admin.generateLink({ type: "recovery", email });
+  if (error || !data?.properties?.hashed_token) return generic; // 不透露帳號是否存在
+  const url = `${env.siteUrl()}/auth/confirm?token_hash=${data.properties.hashed_token}&type=recovery&next=/reset-password`;
+  await sendMail(email, "【Smart Business OS】重設密碼", ["我們收到重設密碼的要求。", "如果不是你本人操作，請忽略這封信，你的密碼不會改變。"], { label: "重設密碼", url });
+  return generic;
+}
+
+const passwordSchema = z.string().min(10, "密碼至少 10 個字元").max(72, "密碼最多 72 個字元");
+
+export async function resetPassword(_: FormState, form: FormData): Promise<FormState> {
+  const user = await getSessionUser();
+  if (!user) return { error: "重設連結已失效，請重新申請" };
+  const p1 = String(form.get("password") ?? "");
+  const p2 = String(form.get("confirm") ?? "");
+  const parsed = passwordSchema.safeParse(p1);
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  if (p1 !== p2) return { error: "兩次輸入的密碼不一樣" };
+  const supabase = await createClient();
+  const { error } = await supabase.auth.updateUser({ password: p1 });
+  if (error) return { error: "密碼更新失敗：" + (error.code === "same_password" ? "新密碼不能和舊密碼相同" : "請重新申請重設連結") };
+  redirect("/select");
+}
+
+export async function startMfaEnroll(): Promise<{ factorId: string; qr: string; secret: string } | { error: string }> {
+  const supabase = await createClient();
+  const { data: claims } = await supabase.auth.getClaims();
+  if (!claims?.claims) return { error: "請先登入" };
+  // 清掉之前沒完成的設定
+  const { data: factors } = await supabase.auth.mfa.listFactors();
+  for (const f of factors?.all ?? []) {
+    if (f.status === "unverified") await supabase.auth.mfa.unenroll({ factorId: f.id });
+  }
+  const { data, error } = await supabase.auth.mfa.enroll({ factorType: "totp", friendlyName: `SBOS-${Date.now()}`, issuer: "Smart Business OS" });
+  if (error || !data) return { error: "無法開始設定兩步驟驗證，請重新整理再試" };
+  return { factorId: data.id, qr: data.totp.qr_code, secret: data.totp.secret };
+}
+
+export async function verifyMfa(_: FormState, form: FormData): Promise<FormState> {
+  const code = String(form.get("code") ?? "").replace(/\s/g, "");
+  const factorId = String(form.get("factorId") ?? "");
+  const enrolling = form.get("enrolling") === "1";
+  const next = safeNext(String(form.get("next") ?? ""));
+  if (!/^\d{6}$/.test(code)) return { error: "請輸入驗證器 App 上的 6 位數字" };
+  const supabase = await createClient();
+  const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId, code });
+  if (error) return { error: "驗證碼不正確或已過期，請輸入 App 上最新的數字" };
+  if (enrolling) {
+    const user = await getSessionUser();
+    await writeAudit({ tenantId: null, actorId: user?.id ?? null, actorEmail: user?.email ?? null, action: "auth.mfa_enrolled", summary: "完成兩步驟驗證設定" });
+  }
+  redirect(next);
+}

@@ -1,0 +1,32 @@
+import type { NavItem } from "@/components/shell";
+import type { TenantContext } from "@/lib/tenant";
+import { todayTaipei } from "@/components/ui/misc";
+
+/** 依「商家授權 × 角色權限」組出選單。伺服器端仍會再檢查一次，選單只是體驗。 */
+export function buildTenantNav(ctx: TenantContext) {
+  const base = `/app/${ctx.tenant.slug}`;
+  const today = todayTaipei();
+  const usable = ctx.modules.filter((m) => ctx.activeModules.has(m.key) && ctx.permissions.has(`module.${m.key}`));
+  const expired = ctx.modules.filter((m) => {
+    const e = ctx.entitlements.find((x) => x.module_key === m.key);
+    return e && e.status !== "suspended" && e.expires_on && e.expires_on < today && ctx.permissions.has(`module.${m.key}`);
+  });
+  const isOwnerish = ctx.permissions.has("settings.manage");
+  const locked = isOwnerish
+    ? ctx.modules.filter((m) => !usable.includes(m) && !expired.includes(m)).map((m) => ({ label: m.name, note: "未開通" }))
+    : [];
+
+  const home: NavItem = { href: base, label: "今日總覽", icon: "home", exact: true };
+  const moduleItems: NavItem[] = usable.map((m) => ({ href: `${base}/${m.key}`, label: m.name, icon: m.key }));
+  const expiredItems: NavItem[] = expired.map((m) => ({ href: `${base}/${m.key}`, label: m.name, icon: m.key, hint: "已到期" }));
+  const manage: NavItem[] = [
+    ...(ctx.permissions.has("staff.manage") ? [{ href: `${base}/staff`, label: "員工", icon: "staff" }] : []),
+    ...(ctx.permissions.has("settings.manage") ? [{ href: `${base}/settings`, label: "商家設定", icon: "settings" }] : []),
+    ...(ctx.permissions.has("audit.read") ? [{ href: `${base}/audit`, label: "操作紀錄", icon: "audit" }] : []),
+    { href: `${base}/permission-test`, label: "權限測試", icon: "test" },
+  ];
+  const nav = [home, ...moduleItems, ...expiredItems];
+  const mobileTabs: NavItem[] = [home, ...[...moduleItems, ...expiredItems].slice(0, 3), { href: `${base}/more`, label: "更多", icon: "more" }];
+  const moreItems: NavItem[] = [...[...moduleItems, ...expiredItems].slice(3), ...manage, { href: "/select", label: "切換工作區", icon: "grid" }];
+  return { nav, manage, locked, mobileTabs, moreItems };
+}

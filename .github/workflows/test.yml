@@ -1,0 +1,57 @@
+name: 安全測試（跨商家隔離）
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  isolation:
+    name: 跨商家攻擊測試＋型別檢查＋建置
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: 啟動本機 Supabase（測試用，每次全新資料庫）
+        run: npx supabase start -x studio,imgproxy,vector,logflare,edge-runtime,supavisor,realtime,postgres-meta
+      - name: 讀取本機 Supabase 連線資訊
+        run: |
+          npx supabase status -o env > /tmp/sb.env
+          source /tmp/sb.env
+          {
+            echo "NEXT_PUBLIC_SUPABASE_URL=$API_URL"
+            echo "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$PUBLISHABLE_KEY"
+            echo "SUPABASE_SECRET_KEY=$SECRET_KEY"
+            echo "NEXT_PUBLIC_SITE_URL=http://localhost:3000"
+          } >> "$GITHUB_ENV"
+      - name: 型別檢查
+        run: npm run typecheck
+      - name: 程式碼檢查
+        run: npm run lint
+      - name: 跨商家攻擊測試
+        run: npm test
+      - name: 建置
+        run: npm run build
+      - name: 測試報告摘要
+        if: always()
+        run: |
+          node -e '
+            const r = require("./test-results/isolation.json");
+            const lines = ["## 跨商家攻擊測試結果", "", `執行時間：${new Date().toLocaleString("zh-TW",{timeZone:"Asia/Taipei"})}（台灣時間）`, `程式版本：${process.env.GITHUB_SHA.slice(0,7)}`, `結果：**${r.numPassedTests} / ${r.numTotalTests} 通過**`, "", "| 結果 | 測試 |", "|---|---|"];
+            for (const f of r.testResults) for (const t of f.assertionResults) lines.push(`| ${t.status === "passed" ? "✅" : "❌"} | ${t.ancestorTitles.join(" › ")} › ${t.title} |`);
+            require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
+          '
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: isolation-test-report
+          path: test-results/

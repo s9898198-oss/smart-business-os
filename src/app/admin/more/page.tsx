@@ -1,0 +1,14 @@
+import { MoreList } from "@/components/shell";
+import { PageHeader } from "@/components/ui/misc";
+import { getSessionUser } from "@/lib/session";
+
+export default async function AdminMore() {
+  const user = await getSessionUser();
+  return (
+    <>
+      <div className="px-5 md:px-0"><PageHeader eyebrow={user?.email} title="更多" /></div>
+      <MoreList items={[{ href: "/select", label: "切換工作區", icon: "grid" }]} />
+      <form action="/auth/logout" method="post" className="px-5 md:px-0"><button className="h-11 text-danger">登出</button></form>
+    </>
+  );
+}
