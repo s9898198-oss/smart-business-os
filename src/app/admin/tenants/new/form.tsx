@@ -12,6 +12,7 @@ export function NewTenantForm({ industries, modules }: { industries: { key: stri
   const [state, action] = useActionState(createTenant, undefined);
   const [on, setOn] = useState<Record<string, boolean>>({});
   const [color, setColor] = useState("#171717");
+  const [industry, setIndustry] = useState("");
 
   return (
     <form action={action} className="flex flex-col gap-6 md:max-w-[640px]">
@@ -22,11 +23,16 @@ export function NewTenantForm({ industries, modules }: { industries: { key: stri
           <Input id="slug" name="slug" required pattern="[a-z0-9][a-z0-9\-]{1,38}[a-z0-9]" placeholder="test-car-a" autoCapitalize="off" autoCorrect="off" spellCheck={false} />
         </Field>
         <Field label="產業" htmlFor="industry">
-          <Select id="industry" name="industry" required defaultValue="">
+          <Select id="industry" name="industry" required value={industry} onChange={(e) => setIndustry(e.target.value)}>
             <option value="" disabled>請選擇</option>
             {industries.map((i) => <option key={i.key} value={i.key}>{i.name}</option>)}
           </Select>
         </Field>
+        {industry === "other" ? (
+          <Field label="產業名稱" htmlFor="industryCustom" hint="依客戶需求表填寫，例如：寵物美容、補習班。最多 40 個字。">
+            <Input id="industryCustom" name="industryCustom" required maxLength={40} autoFocus placeholder="例如：寵物美容" />
+          </Field>
+        ) : null}
       </Panel>
 
       <Panel className="p-5 md:p-6 flex flex-col gap-4">
