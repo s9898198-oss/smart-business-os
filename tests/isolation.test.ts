@@ -262,3 +262,63 @@ describe("產業選項", () => {
     expect(data).toEqual([]);
   });
 });
+
+describe("攻擊 8：跨商家讀取單筆商家設定（店名、電話、信箱、品牌）", () => {
+  const secretB = { phone: "02-9999-8888", email: "secret-b@example.com", display: "B 店秘密顯示名稱" };
+  const secretA = { phone: "02-7777-6666", email: "secret-a@example.com", display: "A 店秘密顯示名稱" };
+  beforeAll(async () => {
+    await admin.from("tenants").update({ contact_phone: secretB.phone, contact_email: secretB.email }).eq("id", tenantB.id);
+    await admin.from("tenants").update({ contact_phone: secretA.phone, contact_email: secretA.email }).eq("id", tenantA.id);
+    await admin.from("tenant_branding").update({ display_name: secretB.display }).eq("tenant_id", tenantB.id);
+    await admin.from("tenant_branding").update({ display_name: secretA.display }).eq("tenant_id", tenantA.id);
+  });
+
+  const cases = () => [
+    { who: "A 老闆讀 B 店", client: ownerA, target: tenantB, secret: secretB, name: "測試婚紗 B" },
+    { who: "B 老闆讀 A 店", client: ownerB, target: tenantA, secret: secretA, name: "測試汽車美容 A" },
+    { who: "A 店員工讀 B 店", client: staffA, target: tenantB, secret: secretB, name: "測試婚紗 B" },
+  ];
+
+  it("用對方商家編號讀整筆商家設定（所有欄位）→ 0 筆", async () => {
+    for (const c of cases()) {
+      const { data, error } = await c.client.from("tenants").select("*").eq("id", c.target.id);
+      expect(error, c.who).toBeNull();
+      expect(data, c.who).toEqual([]);
+    }
+  });
+  it("指定「只要一筆」讀對方商家 → 回傳錯誤、沒有任何資料", async () => {
+    for (const c of cases()) {
+      const { data, error } = await c.client.from("tenants").select("*").eq("id", c.target.id).single();
+      expect(data, c.who).toBeNull();
+      expect(error, c.who).not.toBeNull();
+    }
+  });
+  it("讀對方品牌設定（顯示名稱、顏色、標誌）→ 0 筆", async () => {
+    for (const c of cases()) {
+      const { data } = await c.client.from("tenant_branding").select("*").eq("tenant_id", c.target.id);
+      expect(data, c.who).toEqual([]);
+    }
+  });
+  it("用對方的電話、信箱、店名反查 → 0 筆", async () => {
+    for (const c of cases()) {
+      const byPhone = await c.client.from("tenants").select("id").eq("contact_phone", c.secret.phone);
+      const byEmail = await c.client.from("tenants").select("id").eq("contact_email", c.secret.email);
+      const byName = await c.client.from("tenants").select("id").eq("name", c.name);
+      expect([byPhone.data, byEmail.data, byName.data], c.who).toEqual([[], [], []]);
+    }
+  });
+  it("讀全部商家 → 回傳內容完全不含對方店名、電話、信箱、顯示名稱", async () => {
+    for (const c of cases()) {
+      const { data: t } = await c.client.from("tenants").select("*");
+      const { data: br } = await c.client.from("tenant_branding").select("*");
+      const dump = JSON.stringify([t, br]);
+      for (const s of [c.name, c.secret.phone, c.secret.email, c.secret.display, c.target.id]) {
+        expect(dump.includes(s), `${c.who}：${s}`).toBe(false);
+      }
+    }
+  });
+  it("自己的商家仍讀得到自己的電話（證明不是全部擋掉）", async () => {
+    const { data } = await ownerA.from("tenants").select("contact_phone").eq("id", tenantA.id).single();
+    expect(data!.contact_phone).toBe(secretA.phone);
+  });
+});
