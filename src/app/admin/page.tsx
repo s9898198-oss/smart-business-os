@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { industryLabel } from "@/lib/tenant";
 import { PageHeader, Panel, Status, EmptyState, formatDate, todayTaipei } from "@/components/ui/misc";
 
 export const metadata = { title: "商家清單" };
@@ -9,7 +10,7 @@ export default async function AdminHome() {
   const [{ data: tenants }, { data: modules }] = await Promise.all([
     supabase
       .from("tenants")
-      .select("id, slug, name, status, created_at, industry_templates(name), tenant_entitlements(module_key, status, expires_on), memberships(status, roles(key))")
+      .select("id, slug, name, status, created_at, industry_key, industry_custom, industry_templates(name), tenant_entitlements(module_key, status, expires_on), memberships(status, roles(key))")
       .order("created_at", { ascending: false }),
     supabase.from("modules").select("key, name").order("sort_order"),
   ]);
@@ -23,7 +24,7 @@ export default async function AdminHome() {
       (m) => m.status === "active" && (Array.isArray(m.roles) ? m.roles[0]?.key : m.roles?.key) === "owner",
     ).length;
     const ind = Array.isArray(t.industry_templates) ? t.industry_templates[0] : t.industry_templates;
-    return { ...t, industry: (ind as { name: string } | null)?.name ?? "", active, expired, owners };
+    return { ...t, industry: industryLabel(t.industry_key, t.industry_custom, (ind as { name: string } | null)?.name), active, expired, owners };
   });
 
   return (

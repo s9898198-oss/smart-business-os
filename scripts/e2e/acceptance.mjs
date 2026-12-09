@@ -73,6 +73,17 @@ async function createTenant(name, slug, industry, mods) {
 const slugA = `test-car-a-${RUN}`, slugB = `test-wedding-b-${RUN}`;
 const idA = await createTenant("測試汽車美容 A", slugA, "car_detailing", ["booking", "line_confirm"]);
 const idB = await createTenant("測試婚紗 B", slugB, "wedding_photo", ["quote"]);
+// 自訂產業
+await P.goto(`${BASE}/admin/tenants/new`);
+await P.fill("#name", "廣告行銷（測試）"); await P.fill("#slug", `test-ads-${RUN}`);
+await P.selectOption("#industry", "other");
+await P.fill("#industryCustom", "寵物美容");
+await P.click("button[type=submit]:has-text('建立商家')");
+await P.waitForURL(/\/admin\/tenants\/[0-9a-f-]{36}/);
+check("選「其他」並填自訂產業 → 商家頁顯示自訂產業名稱", (await P.textContent("main")).includes("寵物美容"));
+await P.goto(`${BASE}/admin/tenants/new`);
+const indOpts = await P.locator("#industry option").allTextContents();
+check("產業選單有「廣告行銷／社群經營」「其他（自行輸入）」", indOpts.includes("廣告行銷／社群經營") && indOpts.includes("其他（自行輸入）"), indOpts.join("、"));
 await P.goto(`${BASE}/admin`);
 const listText = await P.textContent("main");
 check("商家清單出現兩家，各自顯示功能", listText.includes("測試汽車美容 A") && listText.includes("測試婚紗 B") && listText.includes("線上預約、LINE 確認收款") && listText.includes("報價試算"));

@@ -242,3 +242,23 @@ describe("選單與權限判斷", () => {
     expect(data).toEqual({ is_member: false, permissions: [], active_modules: [] });
   });
 });
+
+describe("產業選項", () => {
+  it("有「廣告行銷／社群經營」與「其他（自行輸入）」", async () => {
+    const { data } = await admin.from("industry_templates").select("key, name");
+    const keys = (data ?? []).map((r) => r.key);
+    expect(keys).toContain("marketing_social");
+    expect(keys).toContain("other");
+  });
+  it("選「其他」但沒填產業名稱 → 資料庫拒絕；有填 → 成功", async () => {
+    const { error: e1 } = await admin.from("tenants").insert({ name: "其他測試", slug: uniq("other-x"), industry_key: "other" });
+    expect(e1).not.toBeNull();
+    const { data, error: e2 } = await admin.from("tenants").insert({ name: "其他測試", slug: uniq("other-y"), industry_key: "other", industry_custom: "寵物美容" }).select("industry_custom").single();
+    expect(e2).toBeNull();
+    expect(data!.industry_custom).toBe("寵物美容");
+  });
+  it("A 老闆看不到 B 店的自訂產業名稱", async () => {
+    const { data } = await ownerA.from("tenants").select("industry_custom").eq("id", tenantB.id);
+    expect(data).toEqual([]);
+  });
+});

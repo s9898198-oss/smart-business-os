@@ -34,6 +34,7 @@ const tenantSchema = z.object({
   name: z.string().trim().min(1, "請輸入商家名稱").max(80),
   slug: z.string().trim().toLowerCase().regex(/^[a-z0-9]([a-z0-9-]{1,38}[a-z0-9])$/, "代號只能用小寫英文、數字和連字號（-），3～40 個字，不能用 - 開頭或結尾"),
   industry: z.string().min(1, "請選擇產業"),
+  industryCustom: z.string().trim().max(40, "自訂產業名稱最多 40 個字").optional(),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/, "主色格式不正確"),
 });
 
@@ -41,8 +42,11 @@ export async function createTenant(_: AdminState, form: FormData): Promise<Admin
   const user = await requirePlatformAdmin();
   const parsed = tenantSchema.safeParse({
     name: form.get("name"), slug: form.get("slug"), industry: form.get("industry"), color: form.get("color") || "#171717",
+    industryCustom: String(form.get("industryCustom") ?? ""),
   });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const industryCustom = parsed.data.industry === "other" ? parsed.data.industryCustom || "" : "";
+  if (parsed.data.industry === "other" && !industryCustom) return { error: "選擇「其他」時，請輸入產業名稱" };
   const modules = form.getAll("modules").map(String);
   const { data: catalog } = await createAdminClient().from("modules").select("key, name, depends_on");
   for (const key of modules) {
@@ -57,7 +61,7 @@ export async function createTenant(_: AdminState, form: FormData): Promise<Admin
   const supabase = await createClient();
   const { data: tenant, error } = await supabase
     .from("tenants")
-    .insert({ name: parsed.data.name, slug: parsed.data.slug, industry_key: parsed.data.industry, created_by: user.id })
+    .insert({ name: parsed.data.name, slug: parsed.data.slug, industry_key: parsed.data.industry, industry_custom: industryCustom || null, created_by: user.id })
     .select("id, slug")
     .single();
   if (error || !tenant) {
@@ -76,7 +80,7 @@ export async function createTenant(_: AdminState, form: FormData): Promise<Admin
   await writeAudit({
     tenantId: tenant.id, actorId: user.id, actorEmail: user.email, action: "tenant.create", targetType: "tenant", targetId: tenant.id,
     summary: `新增商家「${parsed.data.name}」（${parsed.data.slug}），開通：${modules.map((k) => catalog?.find((c) => c.key === k)?.name).join("、") || "無"}`,
-    after: { ...parsed.data, modules },
+    after: { ...parsed.data, industryCustom: industryCustom || undefined, modules },
   });
   redirect(`/admin/tenants/${tenant.id}?created=1${logo.error ? `&logo_error=1` : ""}`);
 }

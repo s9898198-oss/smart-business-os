@@ -34,6 +34,12 @@ export const PERMISSION_LABELS: Record<string, string> = {
   "audit.read": "查看操作紀錄",
 };
 
+/** 產業顯示名稱：選「其他」時顯示商家自訂的產業名稱。 */
+export function industryLabel(key: string, custom: string | null | undefined, templateName: string | null | undefined): string {
+  if (key === "other" && custom) return custom;
+  return templateName ?? key;
+}
+
 export function logoPublicUrl(path: string | null): string | null {
   if (!path) return null;
   return `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/tenant-logos/${path}`;
@@ -51,7 +57,7 @@ export const getTenantContext = cache(async (slug: string): Promise<TenantContex
   // RLS：只查得到自己有成員身分的商家
   const { data: t } = await supabase
     .from("tenants")
-    .select("id, slug, name, status, industry_key, contact_phone, contact_email, industry_templates(name), tenant_branding(primary_color, logo_path)")
+    .select("id, slug, name, status, industry_key, industry_custom, contact_phone, contact_email, industry_templates(name), tenant_branding(primary_color, logo_path)")
     .eq("slug", slug)
     .maybeSingle();
   if (!t) return null;
@@ -77,7 +83,7 @@ export const getTenantContext = cache(async (slug: string): Promise<TenantContex
       name: t.name,
       status: t.status,
       industryKey: t.industry_key,
-      industryName: ind?.name ?? t.industry_key,
+      industryName: industryLabel(t.industry_key, t.industry_custom, ind?.name),
       contactPhone: t.contact_phone,
       contactEmail: t.contact_email,
       primaryColor: br?.primary_color ?? "#171717",

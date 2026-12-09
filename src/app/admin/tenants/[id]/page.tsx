@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { PageHeader, Panel, Section, Status, Notice, formatDateTime, todayTaipei } from "@/components/ui/misc";
 import { EntitlementRow, InviteForm } from "./forms";
 import { revokeInvitation, setTenantStatus } from "../../actions";
-import { logoPublicUrl } from "@/lib/tenant";
+import { industryLabel, logoPublicUrl } from "@/lib/tenant";
 
 export const metadata = { title: "商家詳情" };
 
@@ -14,7 +14,7 @@ export default async function TenantDetail({ params, searchParams }: { params: P
   const supabase = await createClient();
   const { data: t } = await supabase
     .from("tenants")
-    .select("id, slug, name, status, contact_phone, created_at, industry_templates(name), tenant_branding(primary_color, logo_path)")
+    .select("id, slug, name, status, contact_phone, created_at, industry_key, industry_custom, industry_templates(name), tenant_branding(primary_color, logo_path)")
     .eq("id", id)
     .maybeSingle();
   if (!t) notFound();
@@ -38,7 +38,7 @@ export default async function TenantDetail({ params, searchParams }: { params: P
         {sp.created ? <Notice kind="ok">商家已建立。下一步：在下方「邀請成員」邀請這家商家的老闆。</Notice> : null}
         {sp.logo_error ? <Notice kind="warn">標誌沒有上傳成功（格式或大小不符），其他資料已建立。</Notice> : null}
         <PageHeader
-          eyebrow={<>商家清單 / {ind?.name}</>}
+          eyebrow={<>商家清單 / {industryLabel(t.industry_key, t.industry_custom, ind?.name)}</>}
           title={t.name}
           actions={
             <form action={setTenantStatus}>
