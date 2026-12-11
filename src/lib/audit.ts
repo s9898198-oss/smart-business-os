@@ -51,4 +51,5 @@ export const ACTION_LABELS: Record<string, string> = {
   "test_record.create": "新增測試資料",
   "test_record.read": "讀取測試資料",
   "auth.mfa_enrolled": "設定兩步驟驗證",
+  "auth.mfa_disabled": "關閉兩步驟驗證",
 };

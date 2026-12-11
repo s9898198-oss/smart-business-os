@@ -322,3 +322,39 @@ describe("攻擊 8：跨商家讀取單筆商家設定（店名、電話、信�
     expect(data!.contact_phone).toBe(secretA.phone);
   });
 });
+
+describe("兩步驟驗證由本人選擇（D-036）", () => {
+  let ownerC: SupabaseClient, platformNoMfa: SupabaseClient;
+  let tenantC: { id: string; slug: string };
+  beforeAll(async () => {
+    const [oC, p2] = await Promise.all([makeUser("owner-c-nomfa"), makeUser("platform-nomfa")]);
+    await admin.from("platform_staff").insert({ user_id: p2.id, platform_role: "admin" });
+    const { data: c } = await admin.from("tenants").insert({ name: "測試店 C", slug: uniq("shop-c"), industry_key: "car_detailing" }).select("id, slug").single();
+    tenantC = c!;
+    await admin.from("memberships").insert({ tenant_id: c!.id, user_id: oC.id, role_id: await roleId("owner") });
+    [ownerC, platformNoMfa] = await Promise.all([signIn(oC, false), signIn(p2, false)]);
+  });
+
+  it("沒開兩步驟的老闆只用密碼 → 可以讀、改自己商家的電話", async () => {
+    const { data } = await ownerC.from("tenants").update({ contact_phone: "02-3333-0001" }).eq("id", tenantC.id).select("contact_phone");
+    expect(data?.[0]?.contact_phone).toBe("02-3333-0001");
+  });
+  it("沒開兩步驟的老闆 → 仍然讀不到別家商家", async () => {
+    const { data } = await ownerC.from("tenants").select("id, name, contact_phone").in("id", [tenantA.id, tenantB.id]);
+    expect(data).toEqual([]);
+  });
+  it("有開兩步驟的老闆只用密碼 → 連自己商家都讀不到、也沒有權限", async () => {
+    const { data } = await ownerAAal1.from("tenants").select("id").eq("id", tenantA.id);
+    expect(data).toEqual([]);
+    const { data: acc } = await ownerAAal1.rpc("my_tenant_access", { p_tenant: tenantA.id });
+    expect(acc).toEqual({ is_member: false, permissions: [], active_modules: [] });
+  });
+  it("沒開兩步驟的平台管理員只用密碼 → 可以看所有商家", async () => {
+    const { data } = await platformNoMfa.from("tenants").select("id").in("id", [tenantA.id, tenantB.id, tenantC.id]);
+    expect((data ?? []).length).toBe(3);
+  });
+  it("有開兩步驟的平台管理員只用密碼 → 看不到任何商家", async () => {
+    const { data } = await platformAal1.from("tenants").select("id");
+    expect(data).toEqual([]);
+  });
+});

@@ -40,7 +40,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
           </>
         )
       ) : (
-        <NewUserForm token={token} needsMfa={!!inv.platformRole || inv.roleName === "老闆"} />
+        <NewUserForm token={token} email={inv.email} suggestMfa={!!inv.platformRole || inv.roleName === "老闆"} />
       )}
     </>
   );
