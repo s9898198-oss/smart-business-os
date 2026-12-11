@@ -4,6 +4,9 @@
 :root {
   /* Threads 風格：淺色（跟著手機／電腦的系統設定自動切換） */
   --background: #fafafa;
+  /* 開場畫面：跟 Threads 一樣用純白底、純黑字（主畫面是 --background） */
+  --splash-bg: #ffffff;
+  --splash-fg: #000000;
   --surface: #ffffff;
   --foreground: #000000;
   --on-foreground: #ffffff;
@@ -29,6 +32,8 @@
 html[data-theme="dark"] {
     /* Threads 風格：深色 */
     --background: #0a0a0a;
+    --splash-bg: #000000;
+    --splash-fg: #ffffff;
     --surface: #181818;
     --foreground: #f3f5f7;
     --on-foreground: #0a0a0a;
@@ -54,6 +59,8 @@ html[data-theme="dark"] {
   html:not([data-theme="light"]):not([data-theme="dark"]) {
     /* Threads 風格：深色 */
     --background: #0a0a0a;
+    --splash-bg: #000000;
+    --splash-fg: #ffffff;
     --surface: #181818;
     --foreground: #f3f5f7;
     --on-foreground: #0a0a0a;
@@ -177,30 +184,39 @@ input, select, textarea, button { font: inherit; }
 
 /* ---------- 開場動畫（參考 Threads 的開啟畫面） ----------
    一出現就是完整字標（不淡入），跟 iPhone 啟動圖 public/splash 位置、大小一樣，接起來看不出換畫面。
-   停一下 → 字母從右到左被擦掉 → 最後的 B 收成一點 → 背景淡出露出主畫面。時間寫在 splash.tsx。
+   跟 Threads 一樣：開場用純黑（淺色是純白）底，主畫面淡入時才換成主畫面的底色。
+   停一下 → 從 S 的右下角開始，字一個一個往左上斜著滾走，收在 B 的左上角 → 背景淡出露出主畫面。時間都寫在 splash.tsx。
    改這裡的大小或位置後，要重跑 npm run splash:images 讓啟動圖跟著改。 */
 .splash { display: none; }
 html[data-splash] .splash {
   display: flex; position: fixed; inset: 0; z-index: 100;
   align-items: center; justify-content: center;
-  background: var(--background); color: var(--foreground);
+  background: var(--splash-bg); color: var(--splash-fg);
   animation: splash-out 200ms ease-out var(--splash-out) forwards;
 }
+/* 字標的中心在畫面高度 46.3% 的地方（比正中間略高，跟 Threads 一樣；實際數值寫在 splash.tsx）。
+   斜著滾走（業主選定）：字標上有一道 45° 的斜線遮罩，從 S 的右下角掃到 B 的左上角，滾過去的部分就看不見。 */
+@property --splash-sweep { syntax: "<percentage>"; inherits: false; initial-value: -10%; }
+.splash-mark {
+  position: absolute; left: 50%; transform: translate(-50%, -50%); display: flex;
+  -webkit-mask-image: linear-gradient(315deg, transparent calc(var(--splash-sweep) - 8%), #000 var(--splash-sweep));
+  mask-image: linear-gradient(315deg, transparent calc(var(--splash-sweep) - 8%), #000 var(--splash-sweep));
+  animation: splash-sweep 460ms linear var(--splash-hold) forwards;
+}
 html[data-splash] body { overflow: hidden; }
-/* 每個字母像被橡皮擦從右往左擦掉 */
-.splash-letter { animation: splash-erase 170ms cubic-bezier(0.5, 0, 0.9, 0.6) forwards; }
-/* 最左邊的 B 最後消失：先擦掉大半，剩下的一截收成一點 */
-.splash-letter:first-child { transform-origin: 0 50%; animation-name: splash-erase-last; animation-duration: 250ms; }
+/* 字標停多久：預設值，實際由 splash.tsx 的內嵌腳本依載入時間設定在 <html> 上 */
+html[data-splash] { --splash-hold: 650ms; }
+/* 每個字母像滾筒一樣，繞著一條斜線（左下→右上）往左上翻走；延遲、長度、滾筒半徑寫在 splash.tsx */
+.splash-letter { animation: splash-roll 230ms cubic-bezier(0.5, 0, 0.75, 0.5) forwards; }
 .splash-from {
   position: absolute; bottom: calc(40px + env(safe-area-inset-bottom)); left: 0; right: 0; text-align: center;
   font-size: 12px; line-height: 16px; color: var(--muted-foreground); letter-spacing: 0.04em;
   animation: splash-fade 220ms ease-in var(--splash-hold) forwards;
 }
-@keyframes splash-erase { from { clip-path: inset(-2px 0 -2px 0); } to { clip-path: inset(-2px 100% -2px 0); } }
-@keyframes splash-erase-last {
-  from { clip-path: inset(-2px 0 -2px 0); transform: none; }
-  60% { clip-path: inset(-2px 68% -2px 0); transform: none; opacity: 1; }
-  to { clip-path: inset(-2px 100% -2px 0); transform: scale(0.25); opacity: 0; }
+@keyframes splash-sweep { from { --splash-sweep: 0%; } to { --splash-sweep: 108%; } }
+@keyframes splash-roll {
+  from { transform: perspective(260px) rotate3d(1, -1, 0, 0deg); }
+  to { transform: perspective(260px) rotate3d(1, -1, 0, -100deg); }
 }
 @keyframes splash-fade { to { opacity: 0; } }
 @keyframes splash-out { to { opacity: 0; visibility: hidden; } }
