@@ -1,7 +1,6 @@
 "use client";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Notice } from "@/components/ui/misc";
 import { createBrowserSupabase, passkeyErrorText, usePasskeySupport } from "@/lib/supabase/browser";
 import { afterPasskeyLogin } from "@/app/(auth)/actions";
 
@@ -21,7 +20,7 @@ export function PasskeyLogin({ next }: { next: string }) {
       const dest = await afterPasskeyLogin(next);
       window.location.assign(dest);
     } catch (e) {
-      setError(passkeyErrorText(e));
+      setError(passkeyErrorText(e, "login"));
       setBusy(false);
     }
   }
@@ -34,8 +33,14 @@ export function PasskeyLogin({ next }: { next: string }) {
       <Button type="button" kind="secondary" className="w-full" loading={busy} onClick={signIn}>
         用 Face ID／指紋登入
       </Button>
-      <p className="m-0 text-[13px] text-muted-foreground">第一次要先用密碼登入，到「帳號安全」新增這台裝置。</p>
-      {error ? <Notice kind="error">{error}</Notice> : null}
+      {error ? (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-6" onClick={() => setError(null)}>
+          <div className="flex w-full max-w-[340px] flex-col gap-4 rounded-[16px] border border-border bg-surface p-5 text-foreground" onClick={(e) => e.stopPropagation()}>
+            <p className="m-0 text-[16px] leading-relaxed">{error}</p>
+            <Button type="button" kind="primary" className="w-full" onClick={() => setError(null)}>知道了</Button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

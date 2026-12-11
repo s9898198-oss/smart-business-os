@@ -62,12 +62,15 @@ try {
   await page.goto(`${BASE}/login`);
   await page.waitForSelector("button:has-text('用 Face ID／指紋登入')");
   check("登入頁有「用 Face ID／指紋登入」按鈕", true);
+  check("登入頁不再顯示「第一次要先用密碼登入」說明文字", !(await page.textContent("body")).includes("第一次要先用密碼登入"));
 
   // 還沒新增過裝置就按 → 應顯示中文錯誤，不能登入
   await page.click("button:has-text('用 Face ID／指紋登入')");
-  await page.waitForSelector("[role=alert], .text-danger, text=/Face ID|取消|找不到/", { timeout: 15000 }).catch(() => {});
-  await page.waitForTimeout(1500);
+  const hint = await page.waitForSelector("[role=dialog]:has-text('第一次要先用密碼登入')", { timeout: 15000 }).catch(() => null);
+  check("沒新增過裝置按 Face ID：跳出框框提醒先用密碼登入新增", !!hint);
   check("沒新增過裝置不能用 Face ID 登入", new URL(page.url()).pathname === "/login");
+  await page.click("[role=dialog] button:has-text('知道了')");
+  check("按「知道了」關閉框框", (await page.$("[role=dialog]")) === null);
 
   await passwordLogin(page, emailA);
   await page.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 15000 });
