@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useRef } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { motion } from "motion/react";
 import { cn } from "@/lib/cn";
 import {
   CalendarDays, Calculator, ChevronsUpDown, ClipboardList, Home, LayoutGrid, Lock, LogOut, Menu, MessageCircle,
@@ -51,6 +52,42 @@ export function WorkspaceMark({ name, logoUrl, color, size = 32 }: { name: strin
   );
 }
 
+type RefreshPhase = "idle" | "loading" | "reveal";
+
+/**
+ * 重新整理（參考 Threads）：再按一次目前所在頁面的底部按鈕時使用。
+ * loading：捲回最上面、商家名稱變灰、標誌外圈轉圈，同時向伺服器重新拿最新資料（至少停留一下，動畫才看得到）。
+ * reveal：資料回來後，商家名稱從左到右重新亮起來，再回到平常狀態。
+ */
+function useRefresh() {
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
+  const [phase, setPhase] = useState<RefreshPhase>("idle");
+  const holdUntil = useRef(0);
+
+  useEffect(() => {
+    if (phase !== "loading" || isPending) return;
+    const t = setTimeout(() => setPhase("reveal"), Math.max(0, holdUntil.current - Date.now()));
+    return () => clearTimeout(t);
+  }, [phase, isPending]);
+
+  useEffect(() => {
+    if (phase !== "reveal") return;
+    const t = setTimeout(() => setPhase("idle"), 750);
+    return () => clearTimeout(t);
+  }, [phase]);
+
+  const refresh = useCallback(() => {
+    if (phase !== "idle") return;
+    holdUntil.current = Date.now() + 700;
+    setPhase("loading");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    startTransition(() => router.refresh());
+  }, [phase, router]);
+
+  return { phase, refresh };
+}
+
 export function Shell({
   workspace, roleLabel, logoUrl, primaryColor, nav, locked, secondary, mobileTabs, footerNote, navLabel = "功能", children,
 }: {
@@ -68,16 +105,24 @@ export function Shell({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const { phase, refresh } = useRefresh();
 
   return (
-    <div className="min-h-dvh md:flex">
+    <div className="min-h-dvh md:flex" data-phase={phase}>
       {/* 電腦版：左側導覽 */}
       <nav aria-label="主選單" className="hidden md:flex w-[248px] shrink-0 flex-col bg-sidebar sticky top-0 h-dvh">
         <div className="px-3 pt-3 pb-2">
           <Link href="/select" className="group flex items-center gap-3 p-2.5 rounded-[14px] hover:bg-hover state-transition" title="切換工作區">
-            <WorkspaceMark name={workspace} logoUrl={logoUrl} color={primaryColor} size={36} />
+            <span className="relative shrink-0 flex">
+              <span className="ws-mark flex">
+                <WorkspaceMark name={workspace} logoUrl={logoUrl} color={primaryColor} size={36} />
+              </span>
+              <svg className="ws-ring" viewBox="0 0 36 36" aria-hidden="true">
+                <circle cx="18" cy="18" r="16.5" pathLength={100} />
+              </svg>
+            </span>
             <span className="flex flex-col min-w-0 flex-1">
-              <span className="text-[15px] font-semibold truncate leading-tight">{workspace}</span>
+              <span className="ws-name text-[15px] font-semibold truncate leading-tight">{workspace}</span>
               <span className="text-[12px] text-muted-foreground leading-tight mt-0.5">{roleLabel}</span>
             </span>
             <ChevronsUpDown size={14} className="text-muted-foreground group-hover:text-foreground" aria-hidden="true" />
@@ -85,8 +130,8 @@ export function Shell({
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-3 flex flex-col gap-5">
-          <NavGroup label={navLabel} items={nav} pathname={pathname} />
-          {secondary.length ? <NavGroup label="管理" items={secondary} pathname={pathname} /> : null}
+          <NavGroup label={navLabel} items={nav} pathname={pathname} onRefresh={refresh} />
+          {secondary.length ? <NavGroup label="管理" items={secondary} pathname={pathname} onRefresh={refresh} /> : null}
           {locked && locked.length > 0 ? (
             <div className="flex flex-col gap-0.5">
               <span className="label-caps px-3 pb-1">未開通</span>
@@ -117,12 +162,22 @@ export function Shell({
       </nav>
 
       {/* 手機版：上方商家名稱 */}
-      <div className="md:hidden sticky top-0 z-10 bg-background/85 backdrop-blur-xl pt-[env(safe-area-inset-top)] no-callout">
+      <div
+        className="md:hidden sticky top-0 z-10 bg-background/85 backdrop-blur-xl pt-[env(safe-area-inset-top)] no-callout"
+      >
         <div className="flex items-center gap-2.5 px-4 h-13 min-h-[52px]">
           <Link href="/select" className="flex items-center gap-2.5 min-w-0 flex-1">
-            <WorkspaceMark name={workspace} logoUrl={logoUrl} color={primaryColor} size={28} />
+            <span className="relative shrink-0 flex">
+              <span className="ws-mark flex">
+                <WorkspaceMark name={workspace} logoUrl={logoUrl} color={primaryColor} size={28} />
+              </span>
+              {/* 重新整理時，標誌外圈轉圈 */}
+              <svg className="ws-ring" viewBox="0 0 36 36" aria-hidden="true">
+                <circle cx="18" cy="18" r="16.5" pathLength={100} />
+              </svg>
+            </span>
             <span className="flex flex-col min-w-0">
-              <span className="font-semibold truncate leading-tight text-[15px]">{workspace}</span>
+              <span className="ws-name font-semibold truncate leading-tight text-[15px]">{workspace}</span>
               <span className="text-[12px] text-muted-foreground leading-tight">{roleLabel}</span>
             </span>
           </Link>
@@ -131,7 +186,13 @@ export function Shell({
         </div>
       </div>
 
-      <main className="flex-1 min-w-0 pb-[calc(76px+env(safe-area-inset-bottom))] md:pb-12">
+      <main
+        className={cn(
+          "flex-1 min-w-0 pb-[calc(76px+env(safe-area-inset-bottom))] md:pb-12 transition-opacity duration-300",
+          phase === "loading" && "opacity-50",
+        )}
+        aria-busy={phase === "loading" || undefined}
+      >
         <div className="max-w-[1180px] py-4 md:pl-6 md:pr-10 lg:pr-14 md:py-8 flex flex-col gap-6 md:gap-7">{children}</div>
       </main>
 
@@ -152,11 +213,23 @@ export function Shell({
               aria-label={item.label}
               title={item.label}
               draggable={false}
+              onClick={(e) => {
+                // 已經在這一頁時再按一次：不換頁，改成捲回最上面並重新整理（像 Threads）
+                if (pathname === item.href) {
+                  e.preventDefault();
+                  refresh();
+                }
+              }}
               className={cn("h-[60px] flex items-center justify-center", active ? "text-foreground" : "text-muted-foreground/70")}
             >
-              <span className="h-12 w-16 rounded-[12px] flex items-center justify-center active:bg-hover state-transition">
+              {/* 按下去會縮一下、出現淡灰底，放開後彈回來 */}
+              <motion.span
+                whileTap={{ scale: 0.82 }}
+                transition={{ type: "spring", stiffness: 700, damping: 20, mass: 0.6 }}
+                className="h-12 w-16 rounded-[12px] flex items-center justify-center active:bg-hover state-transition"
+              >
                 <Icon size={26} strokeWidth={active ? 2.4 : 1.9} aria-hidden="true" />
-              </span>
+              </motion.span>
             </Link>
           );
         })}
@@ -166,7 +239,7 @@ export function Shell({
 }
 
 /** 一組側邊選單：滑鼠移動時，淡灰底色會平滑滑到指到的項目（Smooth UI Fluid Hover） */
-function NavGroup({ label, items, pathname }: { label: string; items: NavItem[]; pathname: string }) {
+function NavGroup({ label, items, pathname, onRefresh }: { label: string; items: NavItem[]; pathname: string; onRefresh: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const hover = useFluidHover(ref);
   return (
@@ -175,14 +248,32 @@ function NavGroup({ label, items, pathname }: { label: string; items: NavItem[];
       <div ref={ref} className="relative flex flex-col gap-px" {...hover.handlers}>
         <FluidHoverHighlight hover={hover} className="rounded-[12px] bg-hover" />
         {items.map((item, i) => (
-          <SideLink key={item.href} item={item} index={i} active={isActive(pathname, item)} register={hover.registerItem} />
+          <SideLink
+            key={item.href}
+            item={item}
+            index={i}
+            active={isActive(pathname, item)}
+            current={pathname === item.href}
+            onRefresh={onRefresh}
+            register={hover.registerItem}
+          />
         ))}
       </div>
     </div>
   );
 }
 
-function SideLink({ item, index, active, register }: { item: NavItem; index: number; active: boolean; register: (i: number, el: HTMLElement | null) => void }) {
+function SideLink({
+  item, index, active, current, onRefresh, register,
+}: {
+  item: NavItem;
+  index: number;
+  active: boolean;
+  /** 目前就在這一頁（再點一次＝重新整理） */
+  current: boolean;
+  onRefresh: () => void;
+  register: (i: number, el: HTMLElement | null) => void;
+}) {
   const ref = useRef<HTMLAnchorElement>(null);
   useRegisterFluidHoverItem(register, index, ref);
   const Icon = ICONS[item.icon] ?? LayoutGrid;
@@ -191,8 +282,17 @@ function SideLink({ item, index, active, register }: { item: NavItem; index: num
       ref={ref}
       href={item.href}
       aria-current={active ? "page" : undefined}
+      onClick={(e) => {
+        // 已經在這一頁時再點一次：不換頁，改成捲回最上面並重新整理（和手機版一樣）
+        if (current) {
+          e.preventDefault();
+          onRefresh();
+        }
+      }}
       className={cn(
         "relative flex items-center gap-3.5 px-3 h-12 rounded-[12px] text-[15px] focus-ring",
+        // 按下去縮一下，放開彈回來
+        "transition-transform duration-200 ease-[cubic-bezier(0.3,0.7,0.4,1.4)] active:scale-[0.97] active:duration-75",
         active ? "text-foreground font-bold" : "text-subtle-foreground hover:text-foreground",
       )}
     >
