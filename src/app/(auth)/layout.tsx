@@ -1,9 +1,11 @@
 import { BrandMark } from "@/components/brand";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 /** 登入相關頁面：Threads 風格，置中單欄、大標誌、圓角輸入框。 */
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
-    <main className="min-h-dvh flex flex-col items-center px-5 pt-[14vh] pb-10">
+    <main className="relative min-h-dvh flex flex-col items-center px-5 pt-[14vh] pb-10">
+      <ThemeToggle withLabel className="absolute right-4 top-[calc(12px+env(safe-area-inset-top))]" />
       <div className="w-full max-w-[370px] flex flex-col gap-6">
         <div className="flex flex-col items-center gap-3 pb-2 text-foreground">
           <BrandMark size={52} />

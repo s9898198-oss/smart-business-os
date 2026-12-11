@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { RegisterServiceWorker } from "@/components/pwa";
 import { Splash, SplashScript } from "@/components/splash";
+import { themeScript } from "@/components/theme-toggle";
 
 export const metadata: Metadata = {
   title: { default: "Smart Business OS", template: "%s｜Smart Business OS" },
@@ -24,7 +25,10 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="zh-Hant" suppressHydrationWarning>
-      <head><SplashScript /></head>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        <SplashScript />
+      </head>
       <body className="min-h-dvh antialiased">
         <Splash />
         {children}

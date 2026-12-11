@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { ChevronRight } from "lucide-react";
 import { WorkspaceMark } from "@/components/shell";
 import { UserAvatar } from "@/components/ui/identity";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 export const metadata = { title: "選擇工作區" };
 
@@ -54,7 +55,7 @@ export default async function SelectPage() {
             ))}
           </ul>
         )}
-        <form action="/auth/logout" method="post"><button className="text-[14px] text-subtle-foreground underline underline-offset-4">登出</button></form>
+        <div className="flex items-center justify-between"><form action="/auth/logout" method="post"><button className="text-[14px] text-subtle-foreground underline underline-offset-4">登出</button></form><ThemeToggle withLabel /></div>
       </div>
     </main>
   );

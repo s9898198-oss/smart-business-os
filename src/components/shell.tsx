@@ -10,6 +10,7 @@ import {
 import { useFluidHover, useRegisterFluidHoverItem } from "@/components/smoothui/hooks/use-fluid-hover";
 import { FluidHoverHighlight } from "@/components/smoothui/fluid-hover-highlight";
 import { UserAvatar } from "@/components/ui/identity";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 const ICONS: Record<string, LucideIcon> = {
   home: Home, booking: CalendarDays, quote: Calculator, order: ClipboardList, line_confirm: Wallet, social: Megaphone,
@@ -102,6 +103,7 @@ export function Shell({
         <div className="mx-3 mb-3 p-2 rounded-[14px] flex items-center gap-2.5 hover:bg-hover state-transition">
           {footerNote ? <UserAvatar email={footerNote} size="md" /> : null}
           <span className="flex-1 min-w-0 text-[12px] text-subtle-foreground truncate" title={footerNote}>{footerNote}</span>
+          <ThemeToggle />
           <form action="/auth/logout" method="post">
             <button
               className="size-9 inline-flex items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-ring state-transition"
@@ -124,6 +126,7 @@ export function Shell({
               <span className="text-[12px] text-muted-foreground leading-tight">{roleLabel}</span>
             </span>
           </Link>
+          <ThemeToggle />
           {footerNote ? <UserAvatar email={footerNote} size="md" /> : null}
         </div>
       </div>
