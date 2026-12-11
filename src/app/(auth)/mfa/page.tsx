@@ -6,11 +6,14 @@ import { MfaEnroll, MfaVerify } from "./forms";
 
 export const metadata = { title: "兩步驟驗證" };
 
-export default async function MfaPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
-  const next = safeNext((await searchParams).next);
+export default async function MfaPage({ searchParams }: { searchParams: Promise<{ next?: string; setup?: string }> }) {
+  const sp = await searchParams;
+  const next = safeNext(sp.next);
   const user = await getSessionUser();
   if (!user) redirect(`/login?next=${encodeURIComponent(next)}`);
-  if (user.aal === "aal2" || !user.mfaRequired) redirect(next);
+  // 兩步驟驗證由本人選擇：沒開的人直接進去；要開的人從「帳號安全」頁帶 setup=1 進來
+  if (user.aal === "aal2") redirect(next);
+  if (!user.hasVerifiedFactor && sp.setup !== "1") redirect(next);
 
   if (user.hasVerifiedFactor) {
     const supabase = await createClient();
@@ -27,7 +30,7 @@ export default async function MfaPage({ searchParams }: { searchParams: Promise<
   return (
     <>
       <h1 className="m-0 text-[22px] font-bold tracking-[-0.01em]">設定兩步驟驗證</h1>
-      <p className="m-0 text-subtle-foreground">你的身分（平台管理員或商家老闆）需要兩步驟驗證，帳號被盜用時才擋得住。只需要設定一次。</p>
+      <p className="m-0 text-subtle-foreground">開啟後，每次在新的裝置登入，除了密碼還要輸入手機上的 6 位數字。就算密碼外流，別人也登不進來。只需要設定一次。</p>
       <MfaEnroll next={next} />
     </>
   );

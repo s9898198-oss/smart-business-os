@@ -14,7 +14,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       roleLabel="平台管理員"
       nav={nav}
       navLabel="平台"
-      secondary={[]}
+      secondary={[{ href: "/account?next=%2Fadmin", label: "帳號安全", icon: "test" }]}
       footerNote={user.email}
       mobileTabs={[...nav, { href: "/admin/more", label: "更多", icon: "more" }]}
     >

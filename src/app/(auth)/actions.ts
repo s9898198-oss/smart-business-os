@@ -80,3 +80,20 @@ export async function verifyMfa(_: FormState, form: FormData): Promise<FormState
   }
   redirect(next);
 }
+
+/** 本人關閉兩步驟驗證（D-036）。需要這次登入已通過驗證，避免只拿到密碼的人把它關掉。 */
+export async function disableMfa(_: FormState, form: FormData): Promise<FormState> {
+  const next = safeNext(String(form.get("next") ?? ""));
+  if (form.get("confirm") !== "1") return { error: "請先勾選確認" };
+  const user = await getSessionUser();
+  if (!user) return { error: "請先登入" };
+  if (user.aal !== "aal2") return { error: "請先登出再登入並輸入驗證碼，才能關閉兩步驟驗證" };
+  const supabase = await createClient();
+  const { data: factors } = await supabase.auth.mfa.listFactors();
+  for (const f of factors?.all ?? []) {
+    const { error } = await supabase.auth.mfa.unenroll({ factorId: f.id });
+    if (error) return { error: "關閉失敗，請重新整理再試" };
+  }
+  await writeAudit({ tenantId: null, actorId: user.id, actorEmail: user.email, action: "auth.mfa_disabled", summary: "關閉兩步驟驗證" });
+  redirect(`/account?next=${encodeURIComponent(next)}&done=off`);
+}
