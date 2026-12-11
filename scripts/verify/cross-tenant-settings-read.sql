@@ -13,6 +13,8 @@ with ad as (
   join public.roles r on r.id = m.role_id and r.key = 'owner'
   join auth.users u on u.id = m.user_id
   where m.status = 'active'
+    -- 排除平台管理員：平台管理員本來就看得到所有商家，不能代表一般老闆
+    and not exists (select 1 from public.platform_staff ps where ps.user_id = m.user_id)
 )
 select '廣告行銷老闆 讀 汽車美容 A' as 方向,
        (select email from own where tenant_id = ad.id order by email limit 1) as 登入者,
@@ -34,7 +36,7 @@ declare c record; n int; js jsonb; mine text;
 begin
   for c in select * from v_ctx loop
     if c.uid is null then
-      insert into v_result values (c.方向, '(找不到老闆)', '前置檢查', '有老闆帳號', '沒有', '無法測試');
+      insert into v_result values (c.方向, '(找不到一般老闆帳號)', '前置檢查', '有一位不是平台管理員的老闆', '沒有', '無法測試');
       continue;
     end if;
     perform set_config('request.jwt.claims',
