@@ -55,6 +55,26 @@ export function WorkspaceMark({ name, logoUrl, color, size = 32 }: { name: strin
 type RefreshPhase = "idle" | "loading" | "reveal";
 
 /**
+ * 商家名稱（重新整理時會流動，參考 Threads）：每個字是一個小區塊，
+ * 載入中一個字接一個字亮暗流動（像波浪），載入完成後每個字依序從模糊、偏下的位置浮上來變清楚。
+ * 名字越長，每個字之間的間隔越短，整段動畫控制在 1 秒內。
+ */
+function FlowName({ text, className }: { text: string; className?: string }) {
+  const chars = Array.from(text);
+  const step = Math.min(55, Math.round(520 / Math.max(chars.length, 1)));
+  return (
+    <span className={cn("ws-name", className)}>
+      <span className="sr-only">{text}</span>
+      {chars.map((ch, i) => (
+        <span key={i} aria-hidden="true" className="ws-ch" style={{ "--d": `${i * step}ms`, "--w": `${i * 90}ms` } as React.CSSProperties}>
+          {ch === " " ? "\u00a0" : ch}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/**
  * 重新整理（參考 Threads）：再按一次目前所在頁面的底部按鈕時使用。
  * loading：捲回最上面、商家名稱變灰、標誌外圈轉圈，同時向伺服器重新拿最新資料（至少停留一下，動畫才看得到）。
  * reveal：資料回來後，商家名稱從左到右重新亮起來，再回到平常狀態。
@@ -73,7 +93,7 @@ function useRefresh() {
 
   useEffect(() => {
     if (phase !== "reveal") return;
-    const t = setTimeout(() => setPhase("idle"), 750);
+    const t = setTimeout(() => setPhase("idle"), 1000);
     return () => clearTimeout(t);
   }, [phase]);
 
@@ -122,7 +142,7 @@ export function Shell({
               </svg>
             </span>
             <span className="flex flex-col min-w-0 flex-1">
-              <span className="ws-name text-[15px] font-semibold truncate leading-tight">{workspace}</span>
+              <FlowName text={workspace} className="text-[15px] font-semibold truncate leading-tight" />
               <span className="text-[12px] text-muted-foreground leading-tight mt-0.5">{roleLabel}</span>
             </span>
             <ChevronsUpDown size={14} className="text-muted-foreground group-hover:text-foreground" aria-hidden="true" />
@@ -177,7 +197,7 @@ export function Shell({
               </svg>
             </span>
             <span className="flex flex-col min-w-0">
-              <span className="ws-name font-semibold truncate leading-tight text-[15px]">{workspace}</span>
+              <FlowName text={workspace} className="font-semibold truncate leading-tight text-[15px]" />
               <span className="text-[12px] text-muted-foreground leading-tight">{roleLabel}</span>
             </span>
           </Link>
