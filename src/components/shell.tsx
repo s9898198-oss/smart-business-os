@@ -132,7 +132,7 @@ export function Shell({
       </div>
 
       <main className="flex-1 min-w-0 pb-[calc(76px+env(safe-area-inset-bottom))] md:pb-12">
-        <div className="mx-auto max-w-[1040px] py-4 md:px-8 md:py-8 flex flex-col gap-6 md:gap-7">{children}</div>
+        <div className="max-w-[1180px] py-4 md:pl-6 md:pr-10 lg:pr-14 md:py-8 flex flex-col gap-6 md:gap-7">{children}</div>
       </main>
 
       {/* 手機版：底部導覽（拇指可及） */}

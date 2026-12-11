@@ -53,12 +53,12 @@ export default async function TenantHome({ params }: { params: Promise<{ slug: s
         {rows.length === 0 ? (
           <Panel><p className="m-0 px-5 py-4 text-subtle-foreground">目前沒有開通任何功能。</p></Panel>
         ) : (
-          <ul className="m-0 p-0 list-none grid md:grid-cols-3 gap-px bg-border border-y md:border border-border">
+          <ul className="m-0 p-0 list-none flex flex-col md:grid md:grid-cols-3 md:gap-3 bg-surface md:bg-transparent border-y border-hairline md:border-0">
             {rows.map(({ m, e }) => {
               const expired = !!e!.expires_on && e!.expires_on < today;
               const canUse = ctx.permissions.has(`module.${m.key}`);
               return (
-                <li key={m.key} className="bg-surface">
+                <li key={m.key} className="bg-surface border-b border-hairline last:border-b-0 md:border md:border-border md:last:border-b md:rounded-[20px] overflow-clip">
                   <Link
                     href={canUse ? `/app/${slug}/${m.key}` : "#"}
                     aria-disabled={!canUse || undefined}
