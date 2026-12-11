@@ -18,10 +18,14 @@ export function passkeySupported() {
 }
 
 /** 把通行密鑰的錯誤轉成看得懂的中文。 */
-export function passkeyErrorText(err: unknown): string {
+export const FIRST_TIME_HINT = "第一次要先用密碼登入，到「帳號安全」新增這台裝置。";
+
+export function passkeyErrorText(err: unknown, where: "login" | "manage" = "manage"): string {
   const e = err as { code?: string; name?: string; message?: string } | null;
   const code = e?.code ?? "";
   const name = e?.name ?? "";
+  // 登入時：這台裝置沒新增過、或按了取消，都提醒第一次要先新增
+  if (where === "login" && (code === "webauthn_credential_not_found" || name === "NotAllowedError" || code === "ERROR_CEREMONY_ABORTED" || /NotAllowed|cancel|abort/i.test(e?.message ?? ""))) return FIRST_TIME_HINT;
   if (name === "NotAllowedError" || code === "ERROR_CEREMONY_ABORTED" || /NotAllowed|cancel|abort/i.test(e?.message ?? "")) return "已取消，或這台裝置沒有可用的 Face ID／指紋。";
   if (code === "passkey_disabled") return "網站還沒開啟 Face ID 登入功能，請聯絡平台管理員。";
   if (code === "webauthn_credential_exists" || name === "InvalidStateError") return "這台裝置已經加過了，不用重複新增。";
