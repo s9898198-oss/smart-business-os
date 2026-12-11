@@ -2,16 +2,13 @@
 import { Moon, Sun } from "lucide-react";
 import { useSyncExternalStore } from "react";
 import { cn } from "@/lib/cn";
+import { THEME_KEY as KEY } from "@/components/theme-script";
 
 /**
  * 深色／淺色切換：按一下就在深色和淺色之間切換。
  * 第一次使用時跟著裝置的系統設定；按過之後記在這台裝置（localStorage），下次打開不會跑掉。
  */
 type Theme = "light" | "dark";
-const KEY = "sbos-theme";
-
-/** 放在 <head>：畫面出現前就套用，避免閃一下白畫面 */
-export const themeScript = `(function(){try{var m=localStorage.getItem('${KEY}');if(m==='light'||m==='dark')document.documentElement.setAttribute('data-theme',m);}catch(e){}})();`;
 
 const listeners = new Set<() => void>();
 const DARK_QUERY = "(prefers-color-scheme: dark)";
