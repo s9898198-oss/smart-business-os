@@ -26,7 +26,14 @@ export function Splash() {
         <span className="splash-word">
           {letters.map((ch, i) => (
             // 從右邊開始消失：越右邊的字越早消失
-            <span key={i} style={{ animationDelay: `${780 + (letters.length - 1 - i) * 28}ms` }}>{ch === " " ? " " : ch}</span>
+            <span
+              key={i}
+              // 最後的「OS」用淡一點的灰色，和品牌標誌一致
+              className={i >= letters.length - 2 ? "text-muted-foreground" : undefined}
+              style={{ animationDelay: `${780 + (letters.length - 1 - i) * 28}ms` }}
+            >
+              {ch === " " ? " " : ch}
+            </span>
           ))}
         </span>
       </div>

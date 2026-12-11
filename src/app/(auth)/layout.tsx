@@ -9,7 +9,9 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
       <div className="w-full max-w-[370px] flex flex-col gap-6">
         <div className="flex flex-col items-center gap-3 pb-2 text-foreground">
           <BrandMark size={52} />
-          <span className="text-[13px] font-semibold tracking-[0.02em] text-subtle-foreground">Smart Business OS</span>
+          <span className="text-[13px] font-semibold tracking-[0.02em] text-subtle-foreground">
+            Smart Business <span className="text-muted-foreground">OS</span>
+          </span>
         </div>
         {children}
       </div>
