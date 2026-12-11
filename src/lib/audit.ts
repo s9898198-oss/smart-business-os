@@ -52,4 +52,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "test_record.read": "讀取測試資料",
   "auth.mfa_enrolled": "設定兩步驟驗證",
   "auth.mfa_disabled": "關閉兩步驟驗證",
+  "auth.passkey_login": "Face ID 登入",
+  "auth.passkey_added": "新增 Face ID 裝置",
+  "auth.passkey_removed": "移除 Face ID 裝置",
 };

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { LoginForm } from "./form";
+import { PasskeyLogin } from "@/components/passkey/passkey-login";
 
 export const metadata = { title: "登入" };
 
@@ -12,6 +13,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <p className="m-0 text-[14px] text-subtle-foreground">用受邀請的 Email 登入你的工作區。</p>
       </div>
       <LoginForm next={next ?? ""} />
+      <PasskeyLogin next={next ?? ""} />
       <Link href="/forgot" className="text-[14px] text-subtle-foreground underline underline-offset-4">忘記密碼</Link>
     </>
   );

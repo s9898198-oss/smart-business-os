@@ -1,5 +1,5 @@
 import { cn } from "@/lib/cn";
-import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from "react";
+import type { ComponentProps, ReactNode, SelectHTMLAttributes } from "react";
 
 export const inputClass =
   "w-full h-12 md:h-11 rounded-[12px] border border-border bg-surface px-3.5 text-[16px] md:text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-foreground state-transition disabled:bg-muted";
@@ -14,7 +14,7 @@ export function Field({ label, hint, error, children, htmlFor }: { label: string
   );
 }
 
-export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
+export function Input({ className, ...props }: ComponentProps<"input">) {
   return <input className={cn(inputClass, className)} {...props} />;
 }
 
