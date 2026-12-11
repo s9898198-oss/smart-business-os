@@ -31,7 +31,7 @@ export function LoginForm({ next }: { next: string }) {
       <Field label="密碼" htmlFor="password"><Input id="password" name="password" type="password" autoComplete="current-password" required /></Field>
       <label className="flex items-center gap-2 text-[14px] text-subtle-foreground">
         <input ref={rememberRef} type="checkbox" name="remember" value="1" defaultChecked className="size-4" />
-        記住我（這台裝置保持登入，下次自動帶入 Email）
+        記住我（這台裝置保持登入，下次自動登入）
       </label>
       {state?.error ? <Notice kind="error">{state.error}</Notice> : null}
       <SubmitButton kind="primary" className="w-full">登入</SubmitButton>
