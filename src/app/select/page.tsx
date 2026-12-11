@@ -33,10 +33,10 @@ export default async function SelectPage() {
         {count === 0 ? (
           <p className="m-0 text-subtle-foreground">你的帳號目前沒有加入任何商家。請聯絡邀請你的人，或確認是否用正確的 Email 登入。</p>
         ) : (
-          <ul className="m-0 p-0 list-none flex flex-col bg-surface border border-border rounded-md overflow-hidden">
+          <ul className="m-0 p-0 list-none flex flex-col bg-surface border border-border rounded-[20px] overflow-hidden">
             {user.isPlatformAdmin ? (
               <li className="border-b border-border last:border-b-0">
-                <Link href="/admin" className="group flex items-center gap-3 px-4 min-h-16 hover:bg-[#fcfcfc] focus-ring">
+                <Link href="/admin" className="group flex items-center gap-3 px-4 min-h-16 hover:bg-hover focus-ring">
                   <WorkspaceMark name="平台" />
                   <span className="flex flex-col flex-1 min-w-0"><span className="font-medium">平台管理後台</span><span className="text-[13px] text-muted-foreground">平台管理員</span></span>
                   <ChevronRight size={16} className="text-muted-foreground group-hover:text-foreground" aria-hidden="true" />
@@ -45,7 +45,7 @@ export default async function SelectPage() {
             ) : null}
             {tenants.map(({ t, role }) => (
               <li key={t!.slug} className="border-b border-border last:border-b-0">
-                <Link href={`/app/${t!.slug}`} className="group flex items-center gap-3 px-4 min-h-16 hover:bg-[#fcfcfc] focus-ring">
+                <Link href={`/app/${t!.slug}`} className="group flex items-center gap-3 px-4 min-h-16 hover:bg-hover focus-ring">
                   <WorkspaceMark name={t!.name} color="#404040" />
                   <span className="flex flex-col flex-1 min-w-0"><span className="font-medium truncate">{t!.name}</span><span className="text-[13px] text-muted-foreground">{role.name}</span></span>
                   <ChevronRight size={16} className="text-muted-foreground group-hover:text-foreground" aria-hidden="true" />

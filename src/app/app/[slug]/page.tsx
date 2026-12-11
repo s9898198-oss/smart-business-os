@@ -62,10 +62,10 @@ export default async function TenantHome({ params }: { params: Promise<{ slug: s
                   <Link
                     href={canUse ? `/app/${slug}/${m.key}` : "#"}
                     aria-disabled={!canUse || undefined}
-                    className={cn("group flex md:flex-col gap-3 md:gap-6 px-5 py-4 md:p-5 h-full state-transition focus-ring", canUse ? "hover:bg-[#fcfcfc]" : "cursor-default")}
+                    className={cn("group flex md:flex-col gap-3 md:gap-6 px-5 py-4 md:p-5 h-full state-transition focus-ring", canUse ? "hover:bg-hover" : "cursor-default")}
                   >
                     <span className="flex items-start justify-between md:w-full">
-                      <span className="size-9 rounded-md border border-border flex items-center justify-center text-foreground bg-surface">
+                      <span className="size-10 rounded-full bg-muted flex items-center justify-center text-foreground bg-surface">
                         <NavIcon name={m.key} size={18} />
                       </span>
                       {canUse ? <ArrowUpRight size={16} className="hidden md:block text-muted-foreground group-hover:text-foreground state-transition" aria-hidden="true" /> : null}

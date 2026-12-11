@@ -74,7 +74,7 @@ export function AuditTable({ rows, showTenant }: { rows: AuditRow[]; showTenant?
               <li
                 key={r.id}
                 className={cn(
-                  "relative border-b border-hairline last:border-b-0 px-5 py-3 md:py-3.5 md:grid md:gap-4 md:items-start hover:bg-[#fcfcfc]",
+                  "relative border-b border-hairline last:border-b-0 px-5 py-3 md:py-3.5 md:grid md:gap-4 md:items-start hover:bg-hover",
                   cols,
                   r.result === "denied" && "before:absolute before:left-0 before:inset-y-0 before:w-[2px] before:bg-danger",
                 )}

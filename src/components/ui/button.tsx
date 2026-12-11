@@ -5,10 +5,10 @@ import { cn } from "@/lib/cn";
 
 type Kind = "primary" | "secondary" | "ghost" | "danger";
 const kindClass: Record<Kind, string> = {
-  primary: "bg-foreground text-white hover:bg-[#262626] shadow-none",
-  secondary: "bg-surface text-foreground border border-border-strong hover:bg-muted shadow-none",
+  primary: "bg-foreground text-on-foreground hover:bg-primary-hover shadow-none",
+  secondary: "bg-surface text-foreground border border-border hover:bg-hover shadow-none",
   ghost: "bg-transparent text-foreground hover:bg-muted shadow-none",
-  danger: "bg-surface text-danger border border-border-strong hover:bg-red-50 shadow-none",
+  danger: "bg-surface text-danger border border-border-strong hover:bg-danger-bg shadow-none",
 };
 
 export type ButtonProps = Omit<SmoothButtonProps, "variant"> & { kind?: Kind };
@@ -19,7 +19,7 @@ export function Button({ kind = "secondary", className, size, ...props }: Button
     <SmoothButton
       variant="default"
       size={size ?? "default"}
-      className={cn("h-11 md:h-9 rounded-md px-4 text-[15px] md:text-sm font-medium", kindClass[kind], className)}
+      className={cn("h-12 md:h-10 rounded-[12px] px-4 text-[15px] font-semibold", kindClass[kind], className)}
       {...props}
     />
   );

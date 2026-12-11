@@ -28,7 +28,7 @@ export function Section({ title, aside, children, className }: { title: string; 
 
 /** 白底區塊：手機版左右貼齊、只留上下分隔線；電腦版四邊細框。 */
 export function Panel({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn("bg-surface border-y md:border border-border", className)}>{children}</div>;
+  return <div className={cn("bg-surface border-y border-hairline md:border md:border-border md:rounded-[20px] overflow-clip", className)}>{children}</div>;
 }
 
 const tone = { ok: "var(--ok)", warn: "var(--warn)", danger: "var(--danger)", muted: "var(--muted-foreground)", ink: "var(--foreground)" };
@@ -44,11 +44,11 @@ export function Status({ kind, children }: { kind: keyof typeof tone; children: 
 export function Notice({ kind = "info", children }: { kind?: "info" | "ok" | "error" | "warn"; children: ReactNode }) {
   const styles = {
     info: "border-border-strong text-subtle-foreground bg-surface",
-    ok: "border-[#bbf7d0] text-ok bg-[#f0fdf4]",
-    error: "border-[#fecaca] text-danger bg-[#fef2f2]",
-    warn: "border-[#fde68a] text-warn bg-[#fffbeb]",
+    ok: "border-ok-border text-ok bg-ok-bg",
+    error: "border-danger-border text-danger bg-danger-bg",
+    warn: "border-warn-border text-warn bg-warn-bg",
   }[kind];
-  return <div role={kind === "error" ? "alert" : "status"} className={cn("border rounded-md px-3 py-2.5 text-[14px]", styles)}>{children}</div>;
+  return <div role={kind === "error" ? "alert" : "status"} className={cn("border rounded-[12px] px-3.5 py-3 text-[14px]", styles)}>{children}</div>;
 }
 
 export function EmptyState({ title, body, action }: { title: string; body: ReactNode; action?: ReactNode }) {
@@ -83,14 +83,14 @@ export function StatStrip({ stats }: { stats: Stat[] }) {
   const mobileCols = stats.length <= 3 ? stats.length : 2;
   return (
     <dl
-      className="m-0 grid bg-surface border-y md:border border-border [grid-template-columns:repeat(var(--m),minmax(0,1fr))] md:[grid-template-columns:repeat(var(--n),minmax(0,1fr))]"
+      className="m-0 grid bg-surface border-y border-hairline md:border md:border-border md:rounded-[20px] overflow-clip [grid-template-columns:repeat(var(--m),minmax(0,1fr))] md:[grid-template-columns:repeat(var(--n),minmax(0,1fr))]"
       style={{ ["--n" as string]: stats.length, ["--m" as string]: mobileCols }}
     >
       {stats.map((s, i) => (
         <div
           key={s.label}
           className={cn(
-            "flex flex-col gap-1 px-5 py-4 md:px-6 md:py-5 border-border",
+            "flex flex-col gap-1.5 px-5 py-4 md:px-6 md:py-5 border-hairline",
             "px-4",
             i % mobileCols !== 0 && "border-l",
             i >= mobileCols && "border-t md:border-t-0",
@@ -109,7 +109,7 @@ export function StatStrip({ stats }: { stats: Stat[] }) {
 /** 小標籤：功能名稱、產業等短詞。灰框、無底色，不搶主要資訊。 */
 export function Tag({ children, tone }: { children: ReactNode; tone?: "warn" }) {
   return (
-    <span className={cn("inline-flex items-center h-[22px] px-2 rounded-[4px] border text-[12px] whitespace-nowrap", tone === "warn" ? "border-[#fde68a] text-warn bg-[#fffbeb]" : "border-border text-subtle-foreground bg-surface")}>
+    <span className={cn("inline-flex items-center h-6 px-2.5 rounded-full border text-[12px] whitespace-nowrap", tone === "warn" ? "border-warn-border text-warn bg-warn-bg" : "border-border text-subtle-foreground bg-surface")}>
       {children}
     </span>
   );

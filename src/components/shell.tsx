@@ -33,8 +33,11 @@ function isActive(pathname: string, item: NavItem) {
 export function WorkspaceMark({ name, logoUrl, color, size = 32 }: { name: string; logoUrl?: string | null; color?: string; size?: number }) {
   return (
     <span
-      className="shrink-0 rounded-[6px] overflow-hidden flex items-center justify-center text-white font-semibold"
-      style={{ background: color ?? "#171717", width: size, height: size, fontSize: Math.round(size * 0.42) }}
+      className={cn(
+        "shrink-0 rounded-full overflow-hidden flex items-center justify-center font-semibold ring-1 ring-border",
+        !color || color === "#171717" ? "bg-foreground text-on-foreground" : "text-white",
+      )}
+      style={{ background: color && color !== "#171717" ? color : undefined, width: size, height: size, fontSize: Math.round(size * 0.42) }}
       aria-hidden="true"
     >
       {logoUrl ? (
@@ -68,12 +71,12 @@ export function Shell({
   return (
     <div className="min-h-dvh md:flex">
       {/* 電腦版：左側導覽 */}
-      <nav aria-label="主選單" className="hidden md:flex w-[240px] shrink-0 flex-col border-r border-border bg-sidebar sticky top-0 h-dvh">
+      <nav aria-label="主選單" className="hidden md:flex w-[248px] shrink-0 flex-col bg-sidebar sticky top-0 h-dvh">
         <div className="px-3 pt-3 pb-2">
-          <Link href="/select" className="group flex items-center gap-2.5 p-2 rounded-md hover:bg-black/[0.04] state-transition" title="切換工作區">
-            <WorkspaceMark name={workspace} logoUrl={logoUrl} color={primaryColor} />
+          <Link href="/select" className="group flex items-center gap-3 p-2.5 rounded-[14px] hover:bg-hover state-transition" title="切換工作區">
+            <WorkspaceMark name={workspace} logoUrl={logoUrl} color={primaryColor} size={36} />
             <span className="flex flex-col min-w-0 flex-1">
-              <span className="text-[13px] font-semibold truncate leading-tight">{workspace}</span>
+              <span className="text-[15px] font-semibold truncate leading-tight">{workspace}</span>
               <span className="text-[12px] text-muted-foreground leading-tight mt-0.5">{roleLabel}</span>
             </span>
             <ChevronsUpDown size={14} className="text-muted-foreground group-hover:text-foreground" aria-hidden="true" />
@@ -85,7 +88,7 @@ export function Shell({
           {secondary.length ? <NavGroup label="管理" items={secondary} pathname={pathname} /> : null}
           {locked && locked.length > 0 ? (
             <div className="flex flex-col gap-0.5">
-              <span className="label-caps px-2.5 pb-1">未開通</span>
+              <span className="label-caps px-3 pb-1">未開通</span>
               {locked.map((l) => (
                 <span key={l.label} className="flex items-center gap-2.5 px-2.5 h-8 text-[13px] text-muted-foreground">
                   <Lock size={14} strokeWidth={1.8} aria-hidden="true" />
@@ -96,12 +99,12 @@ export function Shell({
           ) : null}
         </div>
 
-        <div className="border-t border-border px-3 py-3 flex items-center gap-2.5">
+        <div className="mx-3 mb-3 p-2 rounded-[14px] flex items-center gap-2.5 hover:bg-hover state-transition">
           {footerNote ? <UserAvatar email={footerNote} size="md" /> : null}
           <span className="flex-1 min-w-0 text-[12px] text-subtle-foreground truncate" title={footerNote}>{footerNote}</span>
           <form action="/auth/logout" method="post">
             <button
-              className="size-8 inline-flex items-center justify-center rounded-md text-muted-foreground hover:bg-black/[0.05] hover:text-foreground focus-ring state-transition"
+              className="size-9 inline-flex items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-ring state-transition"
               aria-label="登出"
               title="登出"
             >
@@ -112,7 +115,7 @@ export function Shell({
       </nav>
 
       {/* 手機版：上方商家名稱 */}
-      <div className="md:hidden sticky top-0 z-10 bg-surface border-b border-border pt-[env(safe-area-inset-top)]">
+      <div className="md:hidden sticky top-0 z-10 bg-background/85 backdrop-blur-xl pt-[env(safe-area-inset-top)]">
         <div className="flex items-center gap-2.5 px-4 h-13 min-h-[52px]">
           <Link href="/select" className="flex items-center gap-2.5 min-w-0 flex-1">
             <WorkspaceMark name={workspace} logoUrl={logoUrl} color={primaryColor} size={28} />
@@ -126,13 +129,13 @@ export function Shell({
       </div>
 
       <main className="flex-1 min-w-0 pb-[calc(76px+env(safe-area-inset-bottom))] md:pb-12">
-        <div className="mx-auto max-w-[1120px] py-5 md:px-10 md:py-8 flex flex-col gap-7">{children}</div>
+        <div className="mx-auto max-w-[1040px] py-4 md:px-8 md:py-8 flex flex-col gap-6 md:gap-7">{children}</div>
       </main>
 
       {/* 手機版：底部導覽（拇指可及） */}
       <nav
         aria-label="主選單"
-        className="md:hidden fixed inset-x-0 bottom-0 z-10 bg-surface border-t border-border grid pb-[env(safe-area-inset-bottom)]"
+        className="md:hidden fixed inset-x-0 bottom-0 z-10 bg-background/85 backdrop-blur-xl grid pb-[env(safe-area-inset-bottom)]"
         style={{ gridTemplateColumns: `repeat(${mobileTabs.length}, minmax(0, 1fr))` }}
       >
         {mobileTabs.map((item) => {
@@ -143,11 +146,13 @@ export function Shell({
               key={item.href}
               href={item.href}
               aria-current={active ? "page" : undefined}
-              className={cn("relative h-[60px] flex flex-col items-center justify-center gap-1 text-[11px]", active ? "text-foreground font-semibold" : "text-muted-foreground")}
+              aria-label={item.label}
+              title={item.label}
+              className={cn("h-[60px] flex items-center justify-center", active ? "text-foreground" : "text-muted-foreground/70")}
             >
-              {active ? <span className="absolute top-0 h-[2px] w-8 bg-foreground" aria-hidden="true" /> : null}
-              <Icon size={20} strokeWidth={active ? 2.2 : 1.8} aria-hidden="true" />
-              {item.label}
+              <span className="h-12 w-16 rounded-[12px] flex items-center justify-center active:bg-hover state-transition">
+                <Icon size={26} strokeWidth={active ? 2.4 : 1.9} aria-hidden="true" />
+              </span>
             </Link>
           );
         })}
@@ -162,9 +167,9 @@ function NavGroup({ label, items, pathname }: { label: string; items: NavItem[];
   const hover = useFluidHover(ref);
   return (
     <div className="flex flex-col">
-      <span className="label-caps px-2.5 pb-1.5">{label}</span>
+      <span className="label-caps px-3 pb-1">{label}</span>
       <div ref={ref} className="relative flex flex-col gap-px" {...hover.handlers}>
-        <FluidHoverHighlight hover={hover} className="rounded-md bg-black/[0.045]" />
+        <FluidHoverHighlight hover={hover} className="rounded-[12px] bg-hover" />
         {items.map((item, i) => (
           <SideLink key={item.href} item={item} index={i} active={isActive(pathname, item)} register={hover.registerItem} />
         ))}
@@ -183,11 +188,11 @@ function SideLink({ item, index, active, register }: { item: NavItem; index: num
       href={item.href}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "relative flex items-center gap-2.5 px-2.5 h-9 rounded-md text-[14px] focus-ring",
-        active ? "bg-surface text-foreground font-semibold ring-1 ring-border" : "text-ink-2 hover:text-foreground",
+        "relative flex items-center gap-3.5 px-3 h-12 rounded-[12px] text-[15px] focus-ring",
+        active ? "text-foreground font-bold" : "text-subtle-foreground hover:text-foreground",
       )}
     >
-      <Icon size={16} strokeWidth={active ? 2.2 : 1.8} className={active ? "text-foreground" : "text-muted-foreground"} aria-hidden="true" />
+      <Icon size={22} strokeWidth={active ? 2.5 : 1.8} className={active ? "text-foreground" : "text-muted-foreground"} aria-hidden="true" />
       <span className="flex-1 truncate">{item.label}</span>
       {item.hint ? <span className="text-[11px] font-normal text-warn">{item.hint}</span> : null}
     </Link>
@@ -197,13 +202,13 @@ function SideLink({ item, index, active, register }: { item: NavItem; index: num
 /** 手機版「更多」頁使用的大按鈕清單 */
 export function MoreList({ items }: { items: NavItem[] }) {
   return (
-    <ul className="m-0 p-0 list-none bg-surface border-y border-border">
+    <ul className="m-0 p-0 list-none bg-surface border-y border-hairline">
       {items.map((item) => {
         const Icon = ICONS[item.icon] ?? LayoutGrid;
         return (
-          <li key={item.href} className="border-b border-border last:border-b-0">
-            <Link href={item.href} className="flex items-center gap-3 px-5 min-h-14 active:bg-muted">
-              <span className="size-8 rounded-md bg-muted flex items-center justify-center">
+          <li key={item.href} className="border-b border-hairline last:border-b-0">
+            <Link href={item.href} className="flex items-center gap-3.5 px-5 min-h-14 active:bg-hover">
+              <span className="size-9 rounded-full bg-muted flex items-center justify-center">
                 <Icon size={18} strokeWidth={1.8} className="text-subtle-foreground" aria-hidden="true" />
               </span>
               <span className="flex-1">{item.label}</span>

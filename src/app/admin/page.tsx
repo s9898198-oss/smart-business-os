@@ -42,7 +42,7 @@ export default async function AdminHome() {
           title="商家清單"
           description="每一家客戶都在這裡：開通了哪些功能、老闆有沒有加入、授權是否到期。"
           actions={
-            <Link href="/admin/tenants/new" className="inline-flex h-11 md:h-9 items-center gap-1.5 rounded-md bg-foreground px-4 text-white font-medium hover:bg-[#262626] state-transition focus-ring">
+            <Link href="/admin/tenants/new" className="inline-flex h-11 md:h-10 items-center gap-1.5 rounded-[12px] bg-foreground font-semibold px-4 text-on-foreground font-medium hover:bg-primary-hover state-transition focus-ring">
               <Plus size={16} strokeWidth={2.2} aria-hidden="true" />新增商家
             </Link>
           }
@@ -71,7 +71,7 @@ export default async function AdminHome() {
               </thead>
               <tbody>
                 {rows.map((t) => (
-                  <tr key={t.id} className="group hover:bg-[#fcfcfc] align-top">
+                  <tr key={t.id} className="group hover:bg-hover align-top">
                     <td className="px-5 py-3.5 border-b border-hairline">
                       <Link href={`/admin/tenants/${t.id}`} className="flex items-center gap-3 min-w-0">
                         <WorkspaceMark name={t.name} logoUrl={t.logo_url} color={t.primary_color ?? undefined} size={32} />
