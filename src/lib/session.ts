@@ -9,8 +9,8 @@ export type SessionUser = {
   email: string;
   aal: "aal1" | "aal2";
   isPlatformStaff: boolean;
-  isPlatformAdmin: boolean; // 平台管理員且已通過兩步驟驗證
-  mfaRequired: boolean;
+  isPlatformAdmin: boolean; // 平台管理員，且這次登入滿足他自己的兩步驟設定
+  mfaRequired: boolean; // 本人有開兩步驟 → 這次登入要輸入驗證碼
   hasVerifiedFactor: boolean;
 };
 
@@ -25,25 +25,26 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
 
   // 用高權限連線讀「自己的」身分資訊（只帶入自己的 user id）
   const admin = createAdminClient();
-  const [{ data: staff }, { data: ownerRows }, { data: factors }] = await Promise.all([
+  const [{ data: staff }, { data: factors }] = await Promise.all([
     admin.from("platform_staff").select("platform_role").eq("user_id", userId).maybeSingle(),
-    admin.from("memberships").select("id, roles!inner(requires_mfa)").eq("user_id", userId).eq("status", "active").eq("roles.requires_mfa", true).limit(1),
     supabase.auth.mfa.listFactors(),
   ]);
   const hasVerifiedFactor = (factors?.totp ?? []).some((f) => f.status === "verified");
   const isPlatformStaff = !!staff && ["owner", "admin"].includes(staff.platform_role);
+  // 兩步驟驗證由本人選擇（D-036）：有開才要求，沒開只用密碼即可
+  const mfaOk = !hasVerifiedFactor || aal === "aal2";
   return {
     id: userId,
     email: (claims.email as string) ?? "",
     aal,
     isPlatformStaff,
-    isPlatformAdmin: isPlatformStaff && aal === "aal2",
-    mfaRequired: isPlatformStaff || (ownerRows?.length ?? 0) > 0 || hasVerifiedFactor,
+    isPlatformAdmin: isPlatformStaff && mfaOk,
+    mfaRequired: hasVerifiedFactor,
     hasVerifiedFactor,
   };
 });
 
-/** 需要登入；需要兩步驟驗證的身分若尚未通過，導向驗證頁。 */
+/** 需要登入；本人有開兩步驟驗證但這次還沒輸入驗證碼，導向驗證頁。 */
 export async function requireUser(next?: string): Promise<SessionUser> {
   const user = await getSessionUser();
   if (!user) redirect(`/login${next ? `?next=${encodeURIComponent(next)}` : ""}`);

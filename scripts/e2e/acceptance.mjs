@@ -37,12 +37,20 @@ async function acceptInvite(page, link, email, name, needsMfa) {
   await page.fill("#confirm", "Test-password-123");
   await page.click("button[type=submit]");
   if (needsMfa) {
+    // 兩步驟驗證改成本人選擇（D-036）：接受邀請後直接進後台，再從「帳號安全」開啟
+    await page.waitForURL(/\/(app|admin)/, { timeout: 15000 });
+    const dest = new URL(page.url()).pathname;
+    await page.goto(`${BASE}/account?next=${encodeURIComponent(dest)}`);
+    await page.click("a:has-text('開啟兩步驟驗證')");
     await page.waitForSelector("details summary", { timeout: 15000 });
     await page.click("details summary");
     secrets[email] = (await page.textContent("details code")).trim();
     // 驗證碼是 6 個分開的格子，打完 6 碼會自動送出
     await page.click("#code");
     await page.keyboard.type(await totp(email));
+    await page.waitForURL(/\/account/, { timeout: 15000 });
+    check(`${name}：帳號安全頁顯示兩步驟「已開啟」`, (await page.textContent("main, body")).includes("已開啟"));
+    await page.goto(`${BASE}${dest}`);
   }
   await page.waitForURL(/\/(app|admin)/, { timeout: 15000 });
 }

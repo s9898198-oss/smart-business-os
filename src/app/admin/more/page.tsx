@@ -7,7 +7,7 @@ export default async function AdminMore() {
   return (
     <>
       <div className="px-5 md:px-0"><PageHeader eyebrow={user?.email} title="更多" /></div>
-      <MoreList items={[{ href: "/select", label: "切換工作區", icon: "grid" }]} />
+      <MoreList items={[{ href: "/account?next=%2Fadmin", label: "帳號安全", icon: "test" }, { href: "/select", label: "切換工作區", icon: "grid" }]} />
       <form action="/auth/logout" method="post" className="px-5 md:px-0"><button className="h-11 text-danger">登出</button></form>
     </>
   );
