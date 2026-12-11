@@ -2,13 +2,14 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { RegisterServiceWorker } from "@/components/pwa";
 import { Splash, SplashScript } from "@/components/splash";
+import { BRAND_NAME, BRAND_SHORT } from "@/components/brand";
 import { THEME_COLORS, themeScript } from "@/components/theme-script";
 
 export const metadata: Metadata = {
-  title: { default: "Smart Business OS", template: "%s｜Smart Business OS" },
+  title: { default: BRAND_NAME, template: `%s｜${BRAND_SHORT}` },
   description: "企業智慧經營整合平台",
-  applicationName: "Smart Business OS",
-  appleWebApp: { capable: true, title: "SBOS", statusBarStyle: "black-translucent" },
+  applicationName: BRAND_NAME,
+  appleWebApp: { capable: true, title: BRAND_SHORT, statusBarStyle: "black-translucent" },
   robots: { index: false, follow: false },
 };
 

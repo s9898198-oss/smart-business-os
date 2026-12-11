@@ -1,10 +1,11 @@
 import type { MetadataRoute } from "next";
 import { THEME_COLORS } from "@/components/theme-script";
+import { BRAND_NAME, BRAND_SHORT } from "@/components/brand";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Smart Business OS",
-    short_name: "SBOS",
+    name: BRAND_NAME,
+    short_name: BRAND_SHORT,
     description: "企業智慧經營整合平台",
     start_url: "/select",
     scope: "/",

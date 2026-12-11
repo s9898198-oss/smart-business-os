@@ -185,9 +185,9 @@ html[data-splash] .splash {
 }
 html[data-splash] body { overflow: hidden; }
 .splash-logo { display: flex; align-items: center; gap: 12px; animation: splash-in 420ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-.splash-mark { display: inline-flex; animation: splash-mark-out 300ms ease-in 1250ms forwards; }
 .splash-word { display: inline-flex; font-size: 30px; font-weight: 800; letter-spacing: -0.035em; }
-.splash-word > span { display: inline-block; animation: splash-letter-out 220ms ease-in forwards; }
+/* 「BOS」字標的每個字母：從右到左一個一個消失（延遲時間寫在 splash.tsx） */
+.splash-letter { animation: splash-letter-out 260ms ease-in forwards; }
 .splash-from {
   position: absolute; bottom: calc(40px + env(safe-area-inset-bottom)); left: 0; right: 0; text-align: center;
   font-size: 12px; color: var(--muted-foreground); letter-spacing: 0.04em;
@@ -195,7 +195,6 @@ html[data-splash] body { overflow: hidden; }
 }
 @keyframes splash-in { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
 @keyframes splash-letter-out { to { opacity: 0; transform: translateY(-2px); filter: blur(3px); } }
-@keyframes splash-mark-out { to { opacity: 0; transform: scale(0.85); } }
 @keyframes splash-fade { to { opacity: 0; } }
 @keyframes splash-out { to { opacity: 0; visibility: hidden; } }
 

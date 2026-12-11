@@ -1,4 +1,4 @@
-# Smart Business OS
+# BOS｜Business Operating System
 
 多商家雲端營運平台。一套程式、一個資料庫，所有商家共用；每一筆資料都標記屬於哪一家商家，由資料庫規則（RLS）強制隔離。
 

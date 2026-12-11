@@ -31,9 +31,9 @@ async function main() {
       auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined,
     });
     await t.sendMail({
-      from: `Smart Business OS <${process.env.MAIL_FROM ?? process.env.SMTP_USER}>`, to: email,
-      subject: "【Smart Business OS】邀請你成為平台管理員",
-      text: `你被設定為 Smart Business OS 的平台擁有者。\n請在 72 小時內打開以下連結設定密碼與兩步驟驗證：\n${link}`,
+      from: `Business Operating System <${process.env.MAIL_FROM ?? process.env.SMTP_USER}>`, to: email,
+      subject: "【BOS】邀請你成為平台管理員",
+      text: `你被設定為 BOS（Business Operating System）的平台擁有者。\n請在 72 小時內打開以下連結設定密碼與兩步驟驗證：\n${link}`,
     });
     console.log("邀請信已寄出到 " + email);
   }

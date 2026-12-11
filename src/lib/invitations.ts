@@ -3,6 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { hashToken, newToken } from "@/lib/tokens";
 import { sendMail } from "@/lib/mailer";
 import { env } from "@/lib/env";
+import { BRAND_SHORT } from "@/components/brand";
 
 export const INVITE_TTL_HOURS = 72;
 
@@ -38,11 +39,11 @@ export async function createInvitation(args: {
     .single();
   if (error || !data) throw new Error("建立邀請失敗：" + (error?.message ?? ""));
   const link = `${env.siteUrl()}/invite/${token}`;
-  const where = args.tenantName ?? "Smart Business OS 平台管理後台";
+  const where = args.tenantName ?? `${BRAND_SHORT} 平台管理後台`;
   const who = args.roleName ?? (args.platformRole ? "平台管理員" : "成員");
   const mail = await sendMail(
     args.email,
-    `【Smart Business OS】邀請你加入 ${where}`,
+    `【${BRAND_SHORT}】邀請你加入 ${where}`,
     [`你被邀請以「${who}」身分加入「${where}」。`, `請在 ${INVITE_TTL_HOURS} 小時內按下面的按鈕，設定密碼${args.platformRole || args.roleName === "老闆" ? "和兩步驟驗證" : ""}後就能登入。`, "這個連結只能使用一次。如果你不認識寄件者，請直接刪除這封信。"],
     { label: "接受邀請", url: link },
   );
