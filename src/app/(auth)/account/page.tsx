@@ -27,7 +27,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         {user.hasVerifiedFactor ? (
           <>
             <p className="m-0 text-[14px] text-subtle-foreground">登入時除了密碼，還要輸入手機驗證器 App 上的 6 位數字。同一台裝置沒有登出就不用重複輸入。</p>
-            <DisableMfaForm next={back} isPlatform={user.isPlatformStaff} />
+            <DisableMfaForm next={back} />
           </>
         ) : (
           <>
