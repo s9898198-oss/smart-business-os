@@ -8,25 +8,20 @@ import { mkdirSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { chromium } from "playwright-core";
 import { BRAND_NAME, BrandMark } from "../src/components/brand";
-import { SPLASH_LOGO_HEIGHT } from "../src/components/splash";
-import { THEME_COLORS } from "../src/components/theme-script";
+import { SPLASH_COLORS, SPLASH_LOGO_HEIGHT, SPLASH_LOGO_TOP } from "../src/components/splash";
 import { SPLASH_DEVICES, splashFile, type SplashTheme } from "../src/lib/splash-devices";
-
-// 與 src/app/globals.css 的 --foreground／--muted-foreground 相同
-const TEXT: Record<SplashTheme, { fg: string; muted: string }> = {
-  light: { fg: "#000000", muted: "#999999" },
-  dark: { fg: "#f3f5f7", muted: "#777777" },
-};
 
 const mark = renderToStaticMarkup(<BrandMark height={SPLASH_LOGO_HEIGHT} />);
 
 function html(theme: SplashTheme, bottom: number) {
-  // 與 globals.css 的 .splash、.splash-from 相同的排版；iPhone 上字型是系統字（SF），這裡用最接近的 Inter
+  const c = SPLASH_COLORS[theme];
+  // 與 globals.css 的 .splash、.splash-mark、.splash-from 相同的排版；iPhone 上字型是系統字（SF），這裡用最接近的 Inter
   return `<!doctype html><html><head><meta charset="utf-8"><style>
-    html,body{margin:0;height:100%;background:${THEME_COLORS[theme]};color:${TEXT[theme].fg};}
-    body{display:flex;align-items:center;justify-content:center;font-family:-apple-system,Inter,"Helvetica Neue",sans-serif;-webkit-font-smoothing:antialiased;}
-    .from{position:absolute;bottom:${40 + bottom}px;left:0;right:0;text-align:center;font-size:12px;line-height:16px;letter-spacing:0.04em;color:${TEXT[theme].muted};}
-  </style></head><body>${mark}<div class="from">${BRAND_NAME}</div></body></html>`;
+    html,body{margin:0;height:100%;background:${c.bg};color:${c.fg};}
+    body{position:relative;font-family:-apple-system,Inter,"Helvetica Neue",sans-serif;-webkit-font-smoothing:antialiased;}
+    .mark{position:absolute;left:50%;top:${SPLASH_LOGO_TOP};transform:translate(-50%,-50%);display:flex;}
+    .from{position:absolute;bottom:${40 + bottom}px;left:0;right:0;text-align:center;font-size:12px;line-height:16px;letter-spacing:0.04em;color:${c.muted};}
+  </style></head><body><div class="mark">${mark}</div><div class="from">${BRAND_NAME}</div></body></html>`;
 }
 
 async function main() {
