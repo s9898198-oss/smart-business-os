@@ -21,7 +21,7 @@ export function buildTenantNav(ctx: TenantContext) {
   const expiredItems: NavItem[] = expired.map((m) => ({ href: `${base}/${m.key}`, label: m.name, icon: m.key, hint: "已到期" }));
   const manage: NavItem[] = [
     ...(ctx.permissions.has("staff.manage") ? [{ href: `${base}/staff`, label: "員工", icon: "staff" }] : []),
-    ...(ctx.permissions.has("settings.manage") ? [{ href: `${base}/settings`, label: "商家設定", icon: "settings" }] : []),
+    ...(ctx.permissions.has("settings.manage") ? [{ href: `${base}/settings/${ctx.tenant.id}`, label: "商家設定", icon: "settings" }] : []),
     ...(ctx.permissions.has("audit.read") ? [{ href: `${base}/audit`, label: "操作紀錄", icon: "audit" }] : []),
     { href: `${base}/permission-test`, label: "權限測試", icon: "test" },
   ];

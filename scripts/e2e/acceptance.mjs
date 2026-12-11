@@ -141,6 +141,7 @@ await S.screenshot({ path: `${SHOTS}/08-staff-denied-mobile.png`, fullPage: true
 await A.goto(`${BASE}/app/${slugA}/settings`);
 check("聯絡電話仍是 02-0000-0001", (await A.inputValue("#phone")) === "02-0000-0001");
 await S.goto(`${BASE}/app/${slugA}/settings`);
+await S.waitForSelector("main :text('沒有權限')", { timeout: 10000 }).catch(() => {});
 check("員工打開商家設定網址 → 沒有權限", (await S.textContent("main")).includes("沒有權限"));
 
 // ---------- 4. 改網址 ----------
