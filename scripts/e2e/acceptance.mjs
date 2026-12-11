@@ -30,6 +30,19 @@ async function latestMailLink(to) {
 async function totp(email) { return generateSync({ secret: secrets[email] }); }
 async function waitNewCode(email, last) { let c; do { c = await totp(email); if (c === last) await new Promise(r => setTimeout(r, 1000)); } while (c === last); return c; }
 
+// 換頁時先顯示骨架畫面（loading.tsx），真正內容稍後才換上；React 19 會把換上的時間稍微延後，
+// 所以頁面「載入完成」時 main 裡可能還是骨架。讀內容前先等骨架消失。
+async function mainText(page) {
+  await page.waitForSelector("main");
+  await page.waitForFunction(() => !document.querySelector('main [aria-busy="true"]'), null, { timeout: 15000 });
+  return page.textContent("main");
+}
+// 選單裡「點得到的功能」= 連結。手機底部導覽只有圖示，名稱放在 aria-label；
+// 電腦版的「未開通」區塊只是灰字，不是連結，所以不會被算進來；最上面「切換工作區」那個連結也跳過。
+async function navLinks(page, navSelector) {
+  return page.locator(`${navSelector} a:not([href="/select"])`).evaluateAll((as) => as.map((a) => (a.getAttribute("aria-label") || a.textContent || "").replace(/\s+/g, " ").trim()));
+}
+
 async function acceptInvite(page, link, email, name, needsMfa) {
   await page.goto(link);
   await page.fill("#name", name);
@@ -89,13 +102,16 @@ await P.selectOption("#industry", "other");
 await P.fill("#industryCustom", "寵物美容");
 await P.click("button[type=submit]:has-text('建立商家')");
 await P.waitForURL(/\/admin\/tenants\/[0-9a-f-]{36}/);
-check("選「其他」並填自訂產業 → 商家頁顯示自訂產業名稱", (await P.textContent("main")).includes("寵物美容"));
+check("選「其他」並填自訂產業 → 商家頁顯示自訂產業名稱", (await mainText(P)).includes("寵物美容"));
 await P.goto(`${BASE}/admin/tenants/new`);
 const indOpts = await P.locator("#industry option").allTextContents();
 check("產業選單有「廣告行銷／社群經營」「其他（自行輸入）」", indOpts.includes("廣告行銷／社群經營") && indOpts.includes("其他（自行輸入）"), indOpts.join("、"));
 await P.goto(`${BASE}/admin`);
-const listText = await P.textContent("main");
-check("商家清單出現兩家，各自顯示功能", listText.includes("測試汽車美容 A") && listText.includes("測試婚紗 B") && listText.includes("線上預約、LINE 確認收款") && listText.includes("報價試算"));
+await mainText(P);
+// 電腦版是表格，每家一列，已開通功能是一個個小標籤
+const rowA = (await P.locator("main table tbody tr", { hasText: "測試汽車美容 A" }).first().textContent()) ?? "";
+const rowB = (await P.locator("main table tbody tr", { hasText: "測試婚紗 B" }).first().textContent()) ?? "";
+check("商家清單出現兩家，各自顯示功能", rowA.includes("線上預約") && rowA.includes("LINE 確認收款") && !rowA.includes("報價試算") && rowB.includes("報價試算") && !rowB.includes("線上預約"), `${rowA.replace(/\s+/g, " ")} | ${rowB.replace(/\s+/g, " ")}`);
 await P.screenshot({ path: `${SHOTS}/03-admin-list.png` });
 
 async function invite(tenantId, email) {
@@ -116,11 +132,14 @@ const A = await (await browser.newContext(desk)).newPage();
 await acceptInvite(A, mA.link, oA, "A 老闆", true);
 const B = await (await browser.newContext(phone)).newPage();
 await acceptInvite(B, mB.link, oB, "B 老闆", true);
-const navA = await A.textContent("nav[aria-label=主選單]");
-check("A 老闆選單有預約、LINE 收款，沒有報價", navA.includes("線上預約") && navA.includes("LINE 確認收款") && !navA.match(/報價試算(?!.*未開通)/) && navA.includes("測試汽車美容 A"), navA.replace(/\s+/g, " ").slice(0, 200));
+// 電腦版左側選單（nav.hidden 在電腦寬度下會顯示）。商家名稱有逐字動畫，完整名稱放在 .sr-only 給讀屏用
+const navA = await navLinks(A, "nav.hidden");
+const navNameA = await A.textContent("nav.hidden .ws-name .sr-only");
+const lockedA = await A.locator("nav.hidden").textContent();
+check("A 老闆選單有預約、LINE 收款，沒有報價", navA.includes("線上預約") && navA.includes("LINE 確認收款") && !navA.some((l) => l.includes("報價試算")) && lockedA.includes("未開通") && navNameA === "測試汽車美容 A", `${navNameA}｜${navA.join("、")}`);
 await A.screenshot({ path: `${SHOTS}/05-ownerA-desktop.png` });
-const navBmob = await B.locator("nav.fixed").textContent();
-check("B 老闆（手機）底部選單有報價，沒有預約", navBmob.includes("報價試算") && !navBmob.includes("線上預約"), navBmob);
+const navBmob = await navLinks(B, "nav.fixed");
+check("B 老闆（手機）底部選單有報價，沒有預約", navBmob.includes("報價試算") && !navBmob.includes("線上預約"), navBmob.join("、"));
 await B.screenshot({ path: `${SHOTS}/06-ownerB-mobile.png` });
 const reuse = await (await browser.newContext(desk)).newPage();
 await reuse.goto(mA.link);
@@ -133,8 +152,9 @@ await A.waitForSelector("text=邀請信已寄到");
 const mS = await latestMailLink(sA);
 const S = await (await browser.newContext(phone)).newPage();
 await acceptInvite(S, mS.link, sA, "A 員工", false);
-const sNav = (await S.locator("nav.fixed").textContent()) + (await (async () => { await S.goto(`${BASE}/app/${slugA}/more`); return S.textContent("main"); })());
-check("員工看不到「員工」「商家設定」", !sNav.includes("商家設定") && !/員工(?!.*身分)/.test(sNav.replace("A 員工", "")), "");
+const sTabs = await navLinks(S, "nav.fixed");
+const sNav = sTabs.join("、") + (await (async () => { await S.goto(`${BASE}/app/${slugA}/more`); return mainText(S); })());
+check("員工看不到「員工」「商家設定」", !sNav.includes("商家設定") && !/員工(?!.*身分)/.test(sNav.replace("A 員工", "")), sTabs.join("、"));
 await S.screenshot({ path: `${SHOTS}/07-staff-more-mobile.png` });
 
 await A.goto(`${BASE}/app/${slugA}/permission-test`);
@@ -151,7 +171,7 @@ await A.goto(`${BASE}/app/${slugA}/settings`);
 check("聯絡電話仍是 02-0000-0001", (await A.inputValue("#phone")) === "02-0000-0001");
 await S.goto(`${BASE}/app/${slugA}/settings`);
 await S.waitForSelector("main :text('沒有權限')", { timeout: 10000 }).catch(() => {});
-check("員工打開商家設定網址 → 沒有權限", (await S.textContent("main")).includes("沒有權限"));
+check("員工打開商家設定網址 → 沒有權限", (await mainText(S)).includes("沒有權限"));
 
 // ---------- 4. 改網址 ----------
 await A.goto(`${BASE}/app/${slugB}`);
@@ -181,7 +201,7 @@ async function setExpiry(date) {
 const d = (n) => { const x = new Date(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(new Date())); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
 await setExpiry(d(-1));
 await A.goto(`${BASE}/app/${slugA}/booking`);
-check("到期後預約頁顯示已到期", (await A.textContent("main")).includes("已到期，請聯絡我們續約"));
+check("到期後預約頁顯示已到期", (await mainText(A)).includes("已到期，請聯絡我們續約"));
 await A.screenshot({ path: `${SHOTS}/10-expired.png` });
 await A.goto(`${BASE}/app/${slugA}/permission-test`);
 await A.click("form:has(input[name=module][value=booking]) button");
@@ -216,12 +236,12 @@ check("電腦改名後手機重新整理看到新名稱", (await Am.textContent(
 
 // ---------- 8. 操作紀錄 ----------
 await P.goto(`${BASE}/admin/audit`);
-const audit = await P.textContent("main");
+const audit = await mainText(P);
 for (const k of ["新增商家", "寄出邀請", "接受邀請", "修改功能授權", "修改商家資料", "設定兩步驟驗證"]) check(`平台操作紀錄有「${k}」`, audit.includes(k));
 check("平台操作紀錄有員工被拒絕的紀錄", audit.includes("被拒絕"));
 await P.screenshot({ path: `${SHOTS}/12-admin-audit.png` });
 await A.goto(`${BASE}/app/${slugA}/audit`);
-const auditA = await A.textContent("main");
+const auditA = await mainText(A);
 check("A 老闆只看到自己商家的紀錄", !auditA.includes("測試婚紗 B") && !auditA.includes(oB) && auditA.includes("修改功能授權"));
 
 // 忘記密碼

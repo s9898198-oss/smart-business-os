@@ -13,7 +13,8 @@
     "test:e2e:passkey": "node scripts/e2e/passkey.mjs",
     "db:start": "supabase start -x studio,imgproxy,vector,logflare,edge-runtime,supavisor,realtime,postgres-meta",
     "db:reset": "supabase db reset",
-    "invite:admin": "tsx --env-file=.env.local scripts/invite-platform-admin.ts"
+    "invite:admin": "tsx --env-file=.env.local scripts/invite-platform-admin.ts",
+    "splash:images": "tsx scripts/make-splash-images.tsx"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

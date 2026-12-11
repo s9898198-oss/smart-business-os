@@ -4,12 +4,16 @@ import { RegisterServiceWorker } from "@/components/pwa";
 import { Splash, SplashScript } from "@/components/splash";
 import { BRAND_NAME, BRAND_SHORT } from "@/components/brand";
 import { THEME_COLORS, themeScript } from "@/components/theme-script";
+import { SPLASH_IMAGES } from "@/lib/splash-devices";
 
 export const metadata: Metadata = {
   title: { default: BRAND_NAME, template: `%s｜${BRAND_SHORT}` },
   description: "企業智慧經營整合平台",
   applicationName: BRAND_NAME,
-  appleWebApp: { capable: true, title: BRAND_SHORT, statusBarStyle: "black-translucent" },
+  // startupImage：iPhone 打開 App 瞬間的啟動圖（跟開場動畫第一格一樣），沒有的話會先白一下
+  appleWebApp: { capable: true, title: BRAND_SHORT, statusBarStyle: "black-translucent", startupImage: SPLASH_IMAGES },
+  // Next.js 只輸出新版的 mobile-web-app-capable；iPhone 要看到舊版這一行才會使用啟動圖
+  other: { "apple-mobile-web-app-capable": "yes" },
   robots: { index: false, follow: false },
 };
 

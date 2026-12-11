@@ -22,7 +22,11 @@ jobs:
           cache: npm
       - run: npm ci
       - name: 啟動本機 Supabase（測試用，每次全新資料庫）
-        run: npx supabase start -x studio,imgproxy,vector,logflare,edge-runtime,supavisor,realtime,postgres-meta
+        # 先把 Supabase 用的 54320–54330 保留起來：Supabase 啟動時連資料庫（54322）用的臨時連接埠，
+        # 偶爾會剛好拿到 54324，收信服務（Mailpit）就會因為「連接埠被占用」啟動失敗
+        run: |
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=54320-54330
+          npx supabase start -x studio,imgproxy,vector,logflare,edge-runtime,supavisor,realtime,postgres-meta
       - name: 讀取本機 Supabase 連線資訊
         run: |
           npx supabase status -o env > /tmp/sb.env
