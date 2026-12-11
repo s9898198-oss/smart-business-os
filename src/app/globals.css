@@ -200,8 +200,8 @@ html[data-splash] body { overflow: hidden; }
 @keyframes splash-out { to { opacity: 0; visibility: hidden; } }
 
 /* ---------- 重新整理動畫（參考 Threads） ----------
-   再按一次目前頁面的底部按鈕：商家名稱先變灰、標誌外圈轉圈；
-   資料回來後，名稱從左到右重新亮起來（像被寫出來一樣）。 */
+   再按一次目前頁面的按鈕：商家圖示變淡、外圈轉圈，商家名稱變灰並一個字接一個字流動；
+   資料回來後，每個字依序從模糊、偏下浮上來變清楚。 */
 .ws-mark { transition: opacity 200ms ease-out, transform 320ms cubic-bezier(0.3, 0.7, 0.4, 1.4); }
 [data-phase="loading"] .ws-mark { opacity: 0.45; transform: scale(0.86); }
 .ws-ring {
@@ -213,15 +213,21 @@ html[data-splash] body { overflow: hidden; }
   stroke-dasharray: 30 100;
 }
 [data-phase="loading"] .ws-ring { opacity: 1; animation: ws-spin 800ms linear infinite; }
-/* 只有「變灰」時要漸變；亮起來後直接換回原色，才不會閃一下 */
-[data-phase="loading"] .ws-name { color: var(--muted-foreground); transition: color 180ms ease-out; }
-[data-phase="reveal"] .ws-name {
-  color: transparent;
-  background-image: linear-gradient(90deg, var(--foreground) 46%, var(--muted-foreground) 54%);
-  background-size: 230% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  animation: ws-write 650ms cubic-bezier(0.45, 0, 0.2, 1) both;
-}
+
+/* 商家名稱：每個字一個小區塊，才能各自移動 */
+.ws-ch { display: inline-block; white-space: pre; }
+/* 載入中：先變灰，接著一個字接一個字亮暗流動（像波浪） */
+[data-phase="loading"] .ws-name { color: var(--muted-foreground); }
+[data-phase="loading"] .ws-ch { animation: ws-wave 1100ms ease-in-out var(--w) infinite; }
+/* 載入完成：每個字依序從模糊、偏下浮上來變清楚 */
+[data-phase="reveal"] .ws-ch { animation: ws-flow-in 440ms cubic-bezier(0.2, 0.8, 0.2, 1) var(--d) both; }
+
 @keyframes ws-spin { to { transform: rotate(360deg); } }
-@keyframes ws-write { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@keyframes ws-wave {
+  0%, 100% { color: var(--muted-foreground); transform: none; }
+  45% { color: var(--subtle-foreground); transform: translateY(-1.5px); }
+}
+@keyframes ws-flow-in {
+  from { color: var(--muted-foreground); opacity: 0.35; filter: blur(3px); transform: translateY(5px); }
+  to { color: var(--foreground); opacity: 1; filter: blur(0); transform: none; }
+}
