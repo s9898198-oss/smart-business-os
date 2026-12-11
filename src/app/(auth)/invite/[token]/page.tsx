@@ -13,7 +13,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   if (!inv || inv.state !== "valid") {
     return (
       <>
-        <h1 className="m-0 text-[22px] font-semibold">邀請已使用或已過期</h1>
+        <h1 className="m-0 text-[22px] font-bold tracking-[-0.01em]">邀請已使用或已過期</h1>
         <p className="m-0 text-subtle-foreground">每個邀請連結只能使用一次，而且 72 小時後失效。請聯絡邀請你的人重新寄送。</p>
         <Link href="/login" className="text-[14px] underline underline-offset-4">前往登入</Link>
       </>
@@ -27,7 +27,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   return (
     <>
       <div className="flex flex-col gap-1">
-        <h1 className="m-0 text-[22px] font-semibold">加入「{where}」</h1>
+        <h1 className="m-0 text-[22px] font-bold tracking-[-0.01em]">加入「{where}」</h1>
         <p className="m-0 text-subtle-foreground">身分：{role}・帳號：{inv.email}</p>
       </div>
       {existing ? (
@@ -36,7 +36,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
         ) : (
           <>
             <Notice>這個 Email 已經有帳號。請先用 {inv.email} 登入，登入後會回到這一頁。</Notice>
-            <Link href={`/login?next=${encodeURIComponent(`/invite/${token}`)}`} className="inline-flex h-11 items-center justify-center rounded-md bg-foreground text-white font-medium">登入後接受邀請</Link>
+            <Link href={`/login?next=${encodeURIComponent(`/invite/${token}`)}`} className="inline-flex h-11 items-center justify-center rounded-md bg-foreground text-on-foreground font-medium">登入後接受邀請</Link>
           </>
         )
       ) : (

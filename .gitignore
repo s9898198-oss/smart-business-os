@@ -43,3 +43,6 @@ next-env.d.ts
 
 # test output
 /test-results
+
+# UNSLOP UI 工具包（含個人下載金鑰、掃描結果與錄影）
+/unslop/

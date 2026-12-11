@@ -44,7 +44,7 @@ export default async function TenantDetail({ params, searchParams }: { params: P
             <form action={setTenantStatus}>
               <input type="hidden" name="tenantId" value={t.id} />
               <input type="hidden" name="status" value={t.status === "active" ? "suspended" : "active"} />
-              <button className="h-11 md:h-9 px-4 rounded-md border border-border-strong bg-surface hover:bg-muted">{t.status === "active" ? "停用商家" : "恢復啟用"}</button>
+              <button className="h-11 md:h-9 px-4 rounded-md border border-border-strong bg-surface hover:bg-hover">{t.status === "active" ? "停用商家" : "恢復啟用"}</button>
             </form>
           }
         />

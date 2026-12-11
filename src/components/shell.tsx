@@ -1,17 +1,28 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useRef } from "react";
 import { cn } from "@/lib/cn";
 import {
-  CalendarDays, Calculator, ClipboardList, Home, LayoutGrid, Menu, MessageCircle, MessagesSquare, Megaphone,
-  ScrollText, Settings, ShieldCheck, Store, Users, Wallet, type LucideIcon,
+  CalendarDays, Calculator, ChevronsUpDown, ClipboardList, Home, LayoutGrid, Lock, LogOut, Menu, MessageCircle,
+  MessagesSquare, Megaphone, Plus, ScrollText, Settings, ShieldCheck, Store, Users, Wallet, type LucideIcon,
 } from "lucide-react";
+import { useFluidHover, useRegisterFluidHoverItem } from "@/components/smoothui/hooks/use-fluid-hover";
+import { FluidHoverHighlight } from "@/components/smoothui/fluid-hover-highlight";
+import { UserAvatar } from "@/components/ui/identity";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 const ICONS: Record<string, LucideIcon> = {
   home: Home, booking: CalendarDays, quote: Calculator, order: ClipboardList, line_confirm: Wallet, social: Megaphone,
   ai_chat: MessagesSquare, staff: Users, settings: Settings, audit: ScrollText, test: ShieldCheck, more: Menu,
-  tenants: Store, grid: LayoutGrid, chat: MessageCircle,
+  tenants: Store, grid: LayoutGrid, chat: MessageCircle, add: Plus,
 };
+
+/** 依功能代號顯示對應圖示（側邊欄、首頁功能格共用） */
+export function NavIcon({ name, size = 18, className }: { name: string; size?: number; className?: string }) {
+  const Icon = ICONS[name] ?? LayoutGrid;
+  return <Icon size={size} strokeWidth={1.8} className={className} aria-hidden="true" />;
+}
 
 export type NavItem = { href: string; label: string; icon: string; exact?: boolean; hint?: string };
 
@@ -19,8 +30,29 @@ function isActive(pathname: string, item: NavItem) {
   return item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(item.href + "/");
 }
 
+/** 商家標誌：有上傳就顯示圖片，沒有就用品牌色＋名稱第一個字 */
+export function WorkspaceMark({ name, logoUrl, color, size = 32 }: { name: string; logoUrl?: string | null; color?: string; size?: number }) {
+  return (
+    <span
+      className={cn(
+        "shrink-0 rounded-full overflow-hidden flex items-center justify-center font-semibold ring-1 ring-border",
+        !color || color === "#171717" ? "bg-foreground text-on-foreground" : "text-white",
+      )}
+      style={{ background: color && color !== "#171717" ? color : undefined, width: size, height: size, fontSize: Math.round(size * 0.42) }}
+      aria-hidden="true"
+    >
+      {logoUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={logoUrl} alt="" className="size-full object-cover bg-white" />
+      ) : (
+        name.slice(0, 1)
+      )}
+    </span>
+  );
+}
+
 export function Shell({
-  workspace, roleLabel, logoUrl, primaryColor, nav, locked, secondary, mobileTabs, footerNote, children,
+  workspace, roleLabel, logoUrl, primaryColor, nav, locked, secondary, mobileTabs, footerNote, navLabel = "功能", children,
 }: {
   workspace: string;
   roleLabel: string;
@@ -30,80 +62,83 @@ export function Shell({
   locked?: { label: string; note: string }[];
   secondary: NavItem[];
   mobileTabs: NavItem[];
+  /** 目前登入者的 Email（顯示在左下角帳號區） */
   footerNote?: string;
+  navLabel?: string;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const Mark = (
-    <span
-      className="size-8 shrink-0 rounded-[6px] overflow-hidden flex items-center justify-center text-white text-[13px] font-semibold"
-      style={{ background: primaryColor ?? "#171717" }}
-      aria-hidden="true"
-    >
-      {logoUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={logoUrl} alt="" className="size-full object-cover bg-white" />
-      ) : (
-        workspace.slice(0, 1)
-      )}
-    </span>
-  );
 
   return (
     <div className="min-h-dvh md:flex">
       {/* 電腦版：左側導覽 */}
-      <nav aria-label="主選單" className="hidden md:flex w-[232px] shrink-0 flex-col gap-5 border-r border-border bg-surface px-3 py-4 sticky top-0 h-dvh">
-        <Link href="/select" className="flex items-center gap-2.5 px-2.5 py-2 rounded-md border border-border hover:bg-muted">
-          {Mark}
-          <span className="flex flex-col min-w-0">
-            <span className="text-[13px] font-semibold truncate">{workspace}</span>
-            <span className="text-[12px] text-muted-foreground">{roleLabel}</span>
-          </span>
-        </Link>
-        <div className="flex flex-col gap-0.5">
-          {nav.map((item) => (
-            <SideLink key={item.href} item={item} active={isActive(pathname, item)} />
-          ))}
+      <nav aria-label="主選單" className="hidden md:flex w-[248px] shrink-0 flex-col bg-sidebar sticky top-0 h-dvh">
+        <div className="px-3 pt-3 pb-2">
+          <Link href="/select" className="group flex items-center gap-3 p-2.5 rounded-[14px] hover:bg-hover state-transition" title="切換工作區">
+            <WorkspaceMark name={workspace} logoUrl={logoUrl} color={primaryColor} size={36} />
+            <span className="flex flex-col min-w-0 flex-1">
+              <span className="text-[15px] font-semibold truncate leading-tight">{workspace}</span>
+              <span className="text-[12px] text-muted-foreground leading-tight mt-0.5">{roleLabel}</span>
+            </span>
+            <ChevronsUpDown size={14} className="text-muted-foreground group-hover:text-foreground" aria-hidden="true" />
+          </Link>
         </div>
-        {locked && locked.length > 0 ? (
-          <div className="flex flex-col gap-0.5 border-t border-border pt-4">
-            <span className="px-2.5 pb-1.5 text-[12px] text-muted-foreground">未開通</span>
-            {locked.map((l) => (
-              <span key={l.label} className="flex justify-between px-2.5 py-2 text-muted-foreground">
-                {l.label}
-                <span className="text-[12px]">{l.note}</span>
-              </span>
-            ))}
-          </div>
-        ) : null}
-        <div className="mt-auto flex flex-col gap-0.5 border-t border-border pt-3">
-          {secondary.map((item) => (
-            <SideLink key={item.href} item={item} active={isActive(pathname, item)} />
-          ))}
+
+        <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-3 flex flex-col gap-5">
+          <NavGroup label={navLabel} items={nav} pathname={pathname} />
+          {secondary.length ? <NavGroup label="管理" items={secondary} pathname={pathname} /> : null}
+          {locked && locked.length > 0 ? (
+            <div className="flex flex-col gap-0.5">
+              <span className="label-caps px-3 pb-1">未開通</span>
+              {locked.map((l) => (
+                <span key={l.label} className="flex items-center gap-2.5 px-2.5 h-8 text-[13px] text-muted-foreground">
+                  <Lock size={14} strokeWidth={1.8} aria-hidden="true" />
+                  <span className="flex-1 truncate">{l.label}</span>
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </div>
+
+        <div className="mx-3 mb-3 p-2 rounded-[14px] flex items-center gap-2.5 hover:bg-hover state-transition">
+          {footerNote ? <UserAvatar email={footerNote} size="md" /> : null}
+          <span className="flex-1 min-w-0 text-[12px] text-subtle-foreground truncate" title={footerNote}>{footerNote}</span>
+          <ThemeToggle />
           <form action="/auth/logout" method="post">
-            <button className="w-full text-left px-2.5 py-2 rounded-md text-subtle-foreground hover:bg-muted">登出</button>
+            <button
+              className="size-9 inline-flex items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-ring state-transition"
+              aria-label="登出"
+              title="登出"
+            >
+              <LogOut size={16} strokeWidth={1.8} aria-hidden="true" />
+            </button>
           </form>
-          {footerNote ? <span className="px-2.5 pt-1 text-[12px] text-muted-foreground">{footerNote}</span> : null}
         </div>
       </nav>
 
       {/* 手機版：上方商家名稱 */}
-      <div className="md:hidden sticky top-0 z-10 bg-surface/95 backdrop-blur-none border-b border-border pt-[env(safe-area-inset-top)]">
-        <Link href="/select" className="flex items-center gap-2.5 px-5 h-12">
-          <span className="scale-90">{Mark}</span>
-          <span className="font-semibold truncate">{workspace}</span>
-          <span className="ml-auto text-[13px] text-muted-foreground">{roleLabel}</span>
-        </Link>
+      <div className="md:hidden sticky top-0 z-10 bg-background/85 backdrop-blur-xl pt-[env(safe-area-inset-top)]">
+        <div className="flex items-center gap-2.5 px-4 h-13 min-h-[52px]">
+          <Link href="/select" className="flex items-center gap-2.5 min-w-0 flex-1">
+            <WorkspaceMark name={workspace} logoUrl={logoUrl} color={primaryColor} size={28} />
+            <span className="flex flex-col min-w-0">
+              <span className="font-semibold truncate leading-tight text-[15px]">{workspace}</span>
+              <span className="text-[12px] text-muted-foreground leading-tight">{roleLabel}</span>
+            </span>
+          </Link>
+          <ThemeToggle />
+          {footerNote ? <UserAvatar email={footerNote} size="md" /> : null}
+        </div>
       </div>
 
-      <main className="flex-1 min-w-0 pb-[calc(76px+env(safe-area-inset-bottom))] md:pb-10">
-        <div className="mx-auto max-w-[1120px] py-4 md:px-10 md:py-7 flex flex-col gap-6">{children}</div>
+      <main className="flex-1 min-w-0 pb-[calc(76px+env(safe-area-inset-bottom))] md:pb-12">
+        <div className="max-w-[1180px] py-4 md:pl-6 md:pr-10 lg:pr-14 md:py-8 flex flex-col gap-6 md:gap-7">{children}</div>
       </main>
 
       {/* 手機版：底部導覽（拇指可及） */}
       <nav
         aria-label="主選單"
-        className="md:hidden fixed inset-x-0 bottom-0 z-10 bg-surface border-t border-border grid pb-[env(safe-area-inset-bottom)]"
+        className="md:hidden fixed inset-x-0 bottom-0 z-10 bg-background/85 backdrop-blur-xl grid pb-[env(safe-area-inset-bottom)]"
         style={{ gridTemplateColumns: `repeat(${mobileTabs.length}, minmax(0, 1fr))` }}
       >
         {mobileTabs.map((item) => {
@@ -114,10 +149,13 @@ export function Shell({
               key={item.href}
               href={item.href}
               aria-current={active ? "page" : undefined}
-              className={cn("h-[60px] flex flex-col items-center justify-center gap-0.5 text-[11px]", active ? "text-foreground font-semibold" : "text-muted-foreground")}
+              aria-label={item.label}
+              title={item.label}
+              className={cn("h-[60px] flex items-center justify-center", active ? "text-foreground" : "text-muted-foreground/70")}
             >
-              <Icon size={20} strokeWidth={1.8} aria-hidden="true" />
-              {item.label}
+              <span className="h-12 w-16 rounded-[12px] flex items-center justify-center active:bg-hover state-transition">
+                <Icon size={26} strokeWidth={active ? 2.4 : 1.9} aria-hidden="true" />
+              </span>
             </Link>
           );
         })}
@@ -126,15 +164,40 @@ export function Shell({
   );
 }
 
-function SideLink({ item, active }: { item: NavItem; active: boolean }) {
+/** 一組側邊選單：滑鼠移動時，淡灰底色會平滑滑到指到的項目（Smooth UI Fluid Hover） */
+function NavGroup({ label, items, pathname }: { label: string; items: NavItem[]; pathname: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const hover = useFluidHover(ref);
+  return (
+    <div className="flex flex-col">
+      <span className="label-caps px-3 pb-1">{label}</span>
+      <div ref={ref} className="relative flex flex-col gap-px" {...hover.handlers}>
+        <FluidHoverHighlight hover={hover} className="rounded-[12px] bg-hover" />
+        {items.map((item, i) => (
+          <SideLink key={item.href} item={item} index={i} active={isActive(pathname, item)} register={hover.registerItem} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SideLink({ item, index, active, register }: { item: NavItem; index: number; active: boolean; register: (i: number, el: HTMLElement | null) => void }) {
+  const ref = useRef<HTMLAnchorElement>(null);
+  useRegisterFluidHoverItem(register, index, ref);
+  const Icon = ICONS[item.icon] ?? LayoutGrid;
   return (
     <Link
+      ref={ref}
       href={item.href}
       aria-current={active ? "page" : undefined}
-      className={cn("flex items-center justify-between gap-2 px-2.5 py-2 rounded-md", active ? "bg-muted font-semibold text-foreground" : "text-[#404040] hover:bg-muted")}
+      className={cn(
+        "relative flex items-center gap-3.5 px-3 h-12 rounded-[12px] text-[15px] focus-ring",
+        active ? "text-foreground font-bold" : "text-subtle-foreground hover:text-foreground",
+      )}
     >
-      {item.label}
-      {item.hint ? <span className="text-[12px] font-normal text-muted-foreground">{item.hint}</span> : null}
+      <Icon size={22} strokeWidth={active ? 2.5 : 1.8} className={active ? "text-foreground" : "text-muted-foreground"} aria-hidden="true" />
+      <span className="flex-1 truncate">{item.label}</span>
+      {item.hint ? <span className="text-[11px] font-normal text-warn">{item.hint}</span> : null}
     </Link>
   );
 }
@@ -142,13 +205,15 @@ function SideLink({ item, active }: { item: NavItem; active: boolean }) {
 /** 手機版「更多」頁使用的大按鈕清單 */
 export function MoreList({ items }: { items: NavItem[] }) {
   return (
-    <ul className="m-0 p-0 list-none bg-surface border-y border-border">
+    <ul className="m-0 p-0 list-none bg-surface border-y border-hairline">
       {items.map((item) => {
         const Icon = ICONS[item.icon] ?? LayoutGrid;
         return (
-          <li key={item.href} className="border-b border-border last:border-b-0">
-            <Link href={item.href} className="flex items-center gap-3 px-5 min-h-14">
-              <Icon size={20} strokeWidth={1.8} className="text-subtle-foreground" aria-hidden="true" />
+          <li key={item.href} className="border-b border-hairline last:border-b-0">
+            <Link href={item.href} className="flex items-center gap-3.5 px-5 min-h-14 active:bg-hover">
+              <span className="size-9 rounded-full bg-muted flex items-center justify-center">
+                <Icon size={18} strokeWidth={1.8} className="text-subtle-foreground" aria-hidden="true" />
+              </span>
               <span className="flex-1">{item.label}</span>
               {item.hint ? <span className="text-[13px] text-muted-foreground">{item.hint}</span> : null}
             </Link>

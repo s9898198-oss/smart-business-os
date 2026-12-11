@@ -40,8 +40,9 @@ async function acceptInvite(page, link, email, name, needsMfa) {
     await page.waitForSelector("details summary", { timeout: 15000 });
     await page.click("details summary");
     secrets[email] = (await page.textContent("details code")).trim();
-    await page.fill("#code", await totp(email));
-    await page.click("button[type=submit]");
+    // 驗證碼是 6 個分開的格子，打完 6 碼會自動送出
+    await page.click("#code");
+    await page.keyboard.type(await totp(email));
   }
   await page.waitForURL(/\/(app|admin)/, { timeout: 15000 });
 }

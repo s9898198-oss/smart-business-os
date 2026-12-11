@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
-import { industryLabel } from "@/lib/tenant";
-import { PageHeader, Panel, Status, EmptyState, formatDate, todayTaipei } from "@/components/ui/misc";
+import { industryLabel, logoPublicUrl } from "@/lib/tenant";
+import { Plus } from "lucide-react";
+import { PageHeader, Panel, Section, Status, EmptyState, StatStrip, Tag, formatDate, todayTaipei } from "@/components/ui/misc";
+import { WorkspaceMark } from "@/components/shell";
 
 export const metadata = { title: "商家清單" };
 
@@ -10,7 +12,7 @@ export default async function AdminHome() {
   const [{ data: tenants }, { data: modules }] = await Promise.all([
     supabase
       .from("tenants")
-      .select("id, slug, name, status, created_at, industry_key, industry_custom, industry_templates(name), tenant_entitlements(module_key, status, expires_on), memberships(status, roles(key))")
+      .select("id, slug, name, status, tenant_branding(primary_color, logo_path), created_at, industry_key, industry_custom, industry_templates(name), tenant_entitlements(module_key, status, expires_on), memberships(status, roles(key))")
       .order("created_at", { ascending: false }),
     supabase.from("modules").select("key, name").order("sort_order"),
   ]);
@@ -24,18 +26,35 @@ export default async function AdminHome() {
       (m) => m.status === "active" && (Array.isArray(m.roles) ? m.roles[0]?.key : m.roles?.key) === "owner",
     ).length;
     const ind = Array.isArray(t.industry_templates) ? t.industry_templates[0] : t.industry_templates;
-    return { ...t, industry: industryLabel(t.industry_key, t.industry_custom, (ind as { name: string } | null)?.name), active, expired, owners };
+    const br = (Array.isArray(t.tenant_branding) ? t.tenant_branding[0] : t.tenant_branding) as { primary_color: string; logo_path: string | null } | null;
+    return { ...t, primary_color: br?.primary_color ?? null, logo_url: logoPublicUrl(br?.logo_path ?? null), industry: industryLabel(t.industry_key, t.industry_custom, (ind as { name: string } | null)?.name), active, expired, owners };
   });
+
+  const activeCount = rows.filter((t) => t.status === "active").length;
+  const expiredCount = rows.filter((t) => t.expired.length).length;
+  const noOwner = rows.filter((t) => !t.owners).length;
 
   return (
     <>
       <div className="px-5 md:px-0">
         <PageHeader
-          eyebrow={`共 ${rows.length} 家商家`}
+          eyebrow="平台管理後台"
           title="商家清單"
-          actions={<Link href="/admin/tenants/new" className="inline-flex h-11 md:h-9 items-center rounded-md bg-foreground px-4 text-white font-medium">新增商家</Link>}
+          description="每一家客戶都在這裡：開通了哪些功能、老闆有沒有加入、授權是否到期。"
+          actions={
+            <Link href="/admin/tenants/new" className="inline-flex h-11 md:h-10 items-center gap-1.5 rounded-[12px] bg-foreground font-semibold px-4 text-on-foreground font-medium hover:bg-primary-hover state-transition focus-ring">
+              <Plus size={16} strokeWidth={2.2} aria-hidden="true" />新增商家
+            </Link>
+          }
         />
       </div>
+      <StatStrip stats={[
+        { label: "商家總數", value: rows.length },
+        { label: "啟用中", value: activeCount },
+        { label: "有功能已到期", value: expiredCount, tone: "warn", note: expiredCount ? "需要續約" : "目前沒有" },
+        { label: "老闆尚未加入", value: noOwner, tone: "warn", note: noOwner ? "邀請信可能還沒收" : "全部已加入" },
+      ]} />
+      <Section title="所有商家" aside={`${rows.length} 家`}>
       <Panel>
         {rows.length === 0 ? (
           <EmptyState title="還沒有商家" body="按「新增商家」建立第一家，選擇產業並勾選要開通的功能。不需要改程式。" />
@@ -46,24 +65,31 @@ export default async function AdminHome() {
               <thead>
                 <tr className="text-left text-[12px] text-muted-foreground">
                   {["商家", "產業", "已開通功能", "老闆", "狀態"].map((h) => (
-                    <th key={h} className="px-4 py-2.5 font-medium border-b border-border">{h}</th>
+                    <th key={h} className="px-5 h-10 font-medium border-b border-border">{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {rows.map((t) => (
-                  <tr key={t.id} className="hover:bg-muted/60">
-                    <td className="px-4 py-3 border-b border-[#f0f0f0]">
-                      <Link href={`/admin/tenants/${t.id}`} className="font-medium underline-offset-4 hover:underline">{t.name}</Link>
-                      <span className="block text-[12px] text-muted-foreground">/app/{t.slug}</span>
+                  <tr key={t.id} className="group hover:bg-hover align-top">
+                    <td className="px-5 py-3.5 border-b border-hairline">
+                      <Link href={`/admin/tenants/${t.id}`} className="flex items-center gap-3 min-w-0">
+                        <WorkspaceMark name={t.name} logoUrl={t.logo_url} color={t.primary_color ?? undefined} size={32} />
+                        <span className="flex flex-col min-w-0">
+                          <span className="font-medium underline-offset-4 group-hover:underline truncate">{t.name}</span>
+                          <span className="text-[12px] text-muted-foreground font-mono">/app/{t.slug}</span>
+                        </span>
+                      </Link>
                     </td>
-                    <td className="px-4 py-3 border-b border-[#f0f0f0] text-subtle-foreground">{t.industry}</td>
-                    <td className="px-4 py-3 border-b border-[#f0f0f0]">
-                      {t.active.length ? t.active.map((e) => modName(e.module_key)).join("、") : <span className="text-muted-foreground">無</span>}
-                      {t.expired.length ? <span className="block text-[12px] text-warn">已到期：{t.expired.map((e) => `${modName(e.module_key)}（${formatDate(e.expires_on)}）`).join("、")}</span> : null}
+                    <td className="px-5 py-3.5 border-b border-hairline text-subtle-foreground pt-[18px]">{t.industry}</td>
+                    <td className="px-5 py-3.5 border-b border-hairline pt-4">
+                      <span className="flex flex-wrap gap-1">
+                        {t.active.length ? t.active.map((e) => <Tag key={e.module_key}>{modName(e.module_key)}</Tag>) : <span className="text-muted-foreground">無</span>}
+                        {t.expired.map((e) => <Tag key={e.module_key} tone="warn">{modName(e.module_key)} 到期 {formatDate(e.expires_on)}</Tag>)}
+                      </span>
                     </td>
-                    <td className="px-4 py-3 border-b border-[#f0f0f0]">{t.owners ? `${t.owners} 位` : <span className="text-warn">尚未加入</span>}</td>
-                    <td className="px-4 py-3 border-b border-[#f0f0f0]">{t.status === "active" ? <Status kind="ok">啟用中</Status> : <Status kind="muted">已停用</Status>}</td>
+                    <td className="px-5 py-3.5 border-b border-hairline pt-[18px] whitespace-nowrap">{t.owners ? `${t.owners} 位` : <span className="text-warn">尚未加入</span>}</td>
+                    <td className="px-5 py-3.5 border-b border-hairline pt-[18px]">{t.status === "active" ? <Status kind="ok">啟用中</Status> : <Status kind="muted">已停用</Status>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -72,12 +98,15 @@ export default async function AdminHome() {
             <ul className="md:hidden m-0 p-0 list-none">
               {rows.map((t) => (
                 <li key={t.id} className="border-b border-border last:border-b-0">
-                  <Link href={`/admin/tenants/${t.id}`} className="flex flex-col gap-1 px-5 py-3.5">
-                    <span className="flex justify-between gap-3">
-                      <span className="font-medium">{t.name}</span>
-                      {t.status === "active" ? <Status kind="ok">啟用中</Status> : <Status kind="muted">已停用</Status>}
+                  <Link href={`/admin/tenants/${t.id}`} className="flex gap-3 px-5 py-3.5 active:bg-muted">
+                    <WorkspaceMark name={t.name} logoUrl={t.logo_url} color={t.primary_color ?? undefined} size={36} />
+                    <span className="flex flex-col gap-1 min-w-0 flex-1">
+                      <span className="flex justify-between gap-3">
+                        <span className="font-medium truncate">{t.name}</span>
+                        {t.status === "active" ? <Status kind="ok">啟用中</Status> : <Status kind="muted">已停用</Status>}
+                      </span>
+                      <span className="text-[13px] text-muted-foreground">{t.industry}・{t.active.length ? `${t.active.length} 項功能` : "未開通功能"}{t.owners ? "" : "・老闆尚未加入"}</span>
                     </span>
-                    <span className="text-[13px] text-muted-foreground">{t.industry}・{t.active.length ? t.active.map((e) => modName(e.module_key)).join("、") : "未開通功能"}</span>
                   </Link>
                 </li>
               ))}
@@ -85,6 +114,7 @@ export default async function AdminHome() {
           </>
         )}
       </Panel>
+      </Section>
     </>
   );
 }

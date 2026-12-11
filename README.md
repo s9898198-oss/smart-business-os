@@ -9,7 +9,7 @@
 - 商家後台：依授權與角色顯示選單；老闆邀請員工、調整角色、停用成員；商家設定；權限測試頁
 - 登入：Email＋密碼、忘記密碼、一次性邀請連結；平台管理員與老闆強制兩步驟驗證（TOTP）
 - 手機與電腦各自的版面、PWA 可加入主畫面
-- 功能模組（預約、報價、訂單、LINE 確認收款、社群、AI 客服）**目前都是空殼**，只用來驗證開通／到期機制
+- 功能模組（預約、報價、訂單、LINE 確認收款、社群、商家客服）**目前都是空殼**，只用來驗證開通／到期機制
 
 ## 技術
 Next.js 16（App Router）＋ TypeScript、Tailwind CSS v4、Smooth UI（`src/components/smoothui`，MIT）、Supabase（PostgreSQL＋Auth＋Storage）、Vercel。

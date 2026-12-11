@@ -18,7 +18,7 @@ export default async function MfaPage({ searchParams }: { searchParams: Promise<
     const factor = data?.totp.find((f) => f.status === "verified");
     return (
       <>
-        <h1 className="m-0 text-[22px] font-semibold">輸入驗證碼</h1>
+        <h1 className="m-0 text-[22px] font-bold tracking-[-0.01em]">輸入驗證碼</h1>
         <p className="m-0 text-subtle-foreground">打開手機的驗證器 App（例如 Google Authenticator），輸入 Smart Business OS 顯示的 6 位數字。</p>
         <MfaVerify factorId={factor!.id} next={next} />
       </>
@@ -26,7 +26,7 @@ export default async function MfaPage({ searchParams }: { searchParams: Promise<
   }
   return (
     <>
-      <h1 className="m-0 text-[22px] font-semibold">設定兩步驟驗證</h1>
+      <h1 className="m-0 text-[22px] font-bold tracking-[-0.01em]">設定兩步驟驗證</h1>
       <p className="m-0 text-subtle-foreground">你的身分（平台管理員或商家老闆）需要兩步驟驗證，帳號被盜用時才擋得住。只需要設定一次。</p>
       <MfaEnroll next={next} />
     </>

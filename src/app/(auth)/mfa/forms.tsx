@@ -1,7 +1,7 @@
 "use client";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { startMfaEnroll, verifyMfa } from "../actions";
-import { Field, Input } from "@/components/ui/field";
+import { OTPFieldRoot, OTPFieldInput } from "@/components/smoothui/otp-field";
 import { SubmitButton } from "@/components/ui/button";
 import { Notice } from "@/components/ui/misc";
 
@@ -12,9 +12,20 @@ function CodeForm({ factorId, next, enrolling }: { factorId: string; next: strin
       <input type="hidden" name="factorId" value={factorId} />
       <input type="hidden" name="next" value={next} />
       <input type="hidden" name="enrolling" value={enrolling ? "1" : "0"} />
-      <Field label="6 位數驗證碼" htmlFor="code">
-        <Input id="code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" maxLength={7} required autoFocus className="tracking-[0.3em] text-[18px]" />
-      </Field>
+      {/* Smooth UI OTP Field：6 格分開顯示，可直接貼上；輸入滿 6 碼自動送出，少按一次按鈕 */}
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="code" className="text-[13px] font-medium text-foreground">6 位數驗證碼</label>
+        <OTPFieldRoot id="code" name="code" length={6} validationType="numeric" inputMode="numeric" autoComplete="one-time-code" required autoSubmit className="gap-2">
+          {Array.from({ length: 6 }, (_, i) => (
+            <OTPFieldInput
+              key={i}
+              autoFocus={i === 0}
+              aria-label={i === 0 ? undefined : `第 ${i + 1} 碼`}
+              className={"size-auto h-13 min-h-[52px] flex-1 min-w-0 text-[20px] font-semibold border-border-strong bg-surface focus-visible:border-foreground" + (i === 2 ? " mr-2" : "")}
+            />
+          ))}
+        </OTPFieldRoot>
+      </div>
       {state?.error ? <Notice kind="error">{state.error}</Notice> : null}
       <SubmitButton kind="primary" className="w-full">驗證</SubmitButton>
     </form>
