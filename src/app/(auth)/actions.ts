@@ -103,3 +103,39 @@ export async function disableMfa(_: FormState, form: FormData): Promise<FormStat
   await writeAudit({ tenantId: null, actorId: user.id, actorEmail: user.email, action: "auth.mfa_disabled", summary: "關閉兩步驟驗證" });
   redirect(`/account?next=${encodeURIComponent(next)}&done=off`);
 }
+
+/** 用 Face ID／指紋（通行密鑰）登入成功後：記住這台裝置，再交給兩步驟驗證頁判斷要不要輸入驗證碼。 */
+export async function afterPasskeyLogin(nextRaw: string): Promise<string> {
+  const next = safeNext(nextRaw);
+  const cookieStore = await cookies();
+  cookieStore.set(REMEMBER_COOKIE, "1", { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 60 * 60 * 24 * 365 });
+  const user = await getSessionUser();
+  if (user) await writeAudit({ tenantId: null, actorId: user.id, actorEmail: user.email, action: "auth.passkey_login", summary: "用 Face ID／指紋登入" });
+  return `/mfa?next=${encodeURIComponent(next)}`;
+}
+
+/** 新增 Face ID／指紋裝置後：向 Supabase 查最新加入的裝置，寫入稽核紀錄。 */
+export async function passkeyAdded(): Promise<void> {
+  const user = await getSessionUser();
+  if (!user || (user.mfaRequired && user.aal !== "aal2")) return;
+  const { data } = await createAdminClient().auth.admin.passkey.listPasskeys({ userId: user.id });
+  const newest = [...(data ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  if (!newest) return;
+  await writeAudit({ tenantId: null, actorId: user.id, actorEmail: user.email, action: "auth.passkey_added", targetType: "passkey", targetId: newest.id, summary: `新增 Face ID／指紋裝置：${newest.friendly_name ?? "未命名裝置"}` });
+}
+
+/** 移除自己的一台 Face ID／指紋裝置。只能移除自己帳號底下的裝置。 */
+export async function removePasskey(_: FormState, form: FormData): Promise<FormState> {
+  const user = await getSessionUser();
+  if (!user || (user.mfaRequired && user.aal !== "aal2")) return { error: "請重新登入" };
+  const passkeyId = String(form.get("passkeyId") ?? "");
+  const next = safeNext(String(form.get("next") ?? ""));
+  const admin = createAdminClient();
+  const { data } = await admin.auth.admin.passkey.listPasskeys({ userId: user.id });
+  const target = (data ?? []).find((p) => p.id === passkeyId);
+  if (!target) return { error: "找不到這台裝置，可能已經移除了" };
+  const { error } = await admin.auth.admin.passkey.deletePasskey({ userId: user.id, passkeyId });
+  if (error) return { error: "移除失敗，請稍後再試" };
+  await writeAudit({ tenantId: null, actorId: user.id, actorEmail: user.email, action: "auth.passkey_removed", targetType: "passkey", targetId: passkeyId, summary: `移除 Face ID／指紋裝置：${target.friendly_name ?? "未命名裝置"}` });
+  redirect(`/account?next=${encodeURIComponent(next)}&done=passkey-off`);
+}
