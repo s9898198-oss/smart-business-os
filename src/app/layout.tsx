@@ -28,6 +28,8 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
         <SplashScript />
+        {/* iPhone 的 Safari 預設不顯示「按下去」的樣式（:active），加一個空的觸控監聽就會顯示 */}
+        <script dangerouslySetInnerHTML={{ __html: "document.addEventListener('touchstart',function(){},{passive:true});" }} />
       </head>
       <body className="min-h-dvh antialiased">
         <Splash />
