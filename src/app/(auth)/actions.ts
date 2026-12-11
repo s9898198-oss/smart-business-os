@@ -1,5 +1,7 @@
 "use server";
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
+import { REMEMBER_COOKIE } from "@/lib/remember";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -17,7 +19,11 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
   const password = String(form.get("password") ?? "");
   const next = safeNext(String(form.get("next") ?? ""));
   if (!email || !password) return { error: "請輸入 Email 和密碼" };
-  const supabase = await createClient();
+  const remember = form.get("remember") === "1";
+  const cookieStore = await cookies();
+  // 勾「記住我」：保持登入約一年；沒勾：關掉瀏覽器就登出
+  cookieStore.set(REMEMBER_COOKIE, remember ? "1" : "0", { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", ...(remember ? { maxAge: 60 * 60 * 24 * 365 } : {}) });
+  const supabase = await createClient({ remember });
   const { error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) return { error: "Email 或密碼不正確，或嘗試次數太多，請稍後再試" };
   redirect(`/mfa?next=${encodeURIComponent(next)}`);
