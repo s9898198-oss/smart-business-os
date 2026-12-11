@@ -137,6 +137,13 @@ html[data-theme="dark"] {
   transition: background-color 150ms ease-out, border-color 150ms ease-out;
 }
 
+/* 手機上的導覽列：長按不跳出「打開／拷貝連結／分享」選單，也不會選到文字，操作起來像 App */
+@utility no-callout {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 /* 基本樣式放在 base 層，才不會蓋掉元件上的 Tailwind 樣式（例如黑底按鈕上的白字） */
 @layer base {
 html { -webkit-text-size-adjust: 100%; }
