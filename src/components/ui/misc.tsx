@@ -1,12 +1,13 @@
 import { cn } from "@/lib/cn";
 import type { ReactNode } from "react";
 
-export function PageHeader({ eyebrow, title, actions }: { eyebrow?: ReactNode; title: string; actions?: ReactNode }) {
+export function PageHeader({ eyebrow, title, description, actions }: { eyebrow?: ReactNode; title: string; description?: ReactNode; actions?: ReactNode }) {
   return (
-    <header className="flex flex-wrap items-end justify-between gap-3">
-      <div className="flex flex-col gap-0.5 min-w-0">
-        {eyebrow ? <span className="text-[13px] text-muted-foreground">{eyebrow}</span> : null}
-        <h1 className="m-0 text-[20px] md:text-[22px] font-semibold tracking-[-0.01em]">{title}</h1>
+    <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+      <div className="flex flex-col gap-1 min-w-0">
+        {eyebrow ? <span className="text-[12px] text-muted-foreground">{eyebrow}</span> : null}
+        <h1 className="m-0 text-[22px] md:text-[24px] leading-tight font-semibold tracking-[-0.02em]">{title}</h1>
+        {description ? <p className="m-0 mt-0.5 text-[14px] text-subtle-foreground max-w-[60ch]">{description}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
     </header>
@@ -17,7 +18,7 @@ export function Section({ title, aside, children, className }: { title: string; 
   return (
     <section className={cn("flex flex-col gap-3", className)}>
       <div className="flex items-baseline justify-between gap-3 px-5 md:px-0">
-        <h2 className="m-0 text-[15px] font-semibold">{title}</h2>
+        <h2 className="m-0 text-[14px] font-semibold tracking-[-0.005em]">{title}</h2>
         {aside ? <span className="text-[12px] text-muted-foreground">{aside}</span> : null}
       </div>
       {children}
@@ -69,4 +70,62 @@ export function formatDate(d: string | null) {
 }
 export function todayTaipei() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(new Date());
+}
+
+/**
+ * 一排重點數字：老闆一眼看到最重要的狀態。
+ * 用細線分隔而不是卡片（DESIGN_SYSTEM：1px 細分隔線取代陰影與卡片框）。
+ * tone 只在需要注意時上色（例如到期、被拒絕）。
+ */
+export type Stat = { label: string; value: ReactNode; note?: ReactNode; tone?: "warn" | "danger" | "ok" };
+export function StatStrip({ stats }: { stats: Stat[] }) {
+  const color = { warn: "text-warn", danger: "text-danger", ok: "text-ok" };
+  const mobileCols = stats.length <= 3 ? stats.length : 2;
+  return (
+    <dl
+      className="m-0 grid bg-surface border-y md:border border-border [grid-template-columns:repeat(var(--m),minmax(0,1fr))] md:[grid-template-columns:repeat(var(--n),minmax(0,1fr))]"
+      style={{ ["--n" as string]: stats.length, ["--m" as string]: mobileCols }}
+    >
+      {stats.map((s, i) => (
+        <div
+          key={s.label}
+          className={cn(
+            "flex flex-col gap-1 px-5 py-4 md:px-6 md:py-5 border-border",
+            "px-4",
+            i % mobileCols !== 0 && "border-l",
+            i >= mobileCols && "border-t md:border-t-0",
+            i > 0 && "md:border-l",
+          )}
+        >
+          <dt className="text-[12px] text-muted-foreground">{s.label}</dt>
+          <dd className={cn("m-0 text-[26px] md:text-[28px] leading-none font-semibold tracking-[-0.02em] tabular-nums", s.tone && s.value !== 0 ? color[s.tone] : "text-foreground")}>{s.value}</dd>
+          {s.note ? <span className="text-[12px] text-muted-foreground">{s.note}</span> : null}
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** 小標籤：功能名稱、產業等短詞。灰框、無底色，不搶主要資訊。 */
+export function Tag({ children, tone }: { children: ReactNode; tone?: "warn" }) {
+  return (
+    <span className={cn("inline-flex items-center h-[22px] px-2 rounded-[4px] border text-[12px] whitespace-nowrap", tone === "warn" ? "border-[#fde68a] text-warn bg-[#fffbeb]" : "border-border text-subtle-foreground bg-surface")}>
+      {children}
+    </span>
+  );
+}
+
+/** 時間（台北）：只要時分 */
+export function formatTime(iso: string) {
+  return new Intl.DateTimeFormat("zh-TW", { timeZone: "Asia/Taipei", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso));
+}
+/** 日期分組標題：今天／昨天／12月9日 週二 */
+export function dayKey(iso: string) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(new Date(iso));
+}
+export function dayLabel(key: string, today = todayTaipei()) {
+  const d = new Date(key + "T00:00:00+08:00");
+  const diff = Math.round((new Date(today + "T00:00:00+08:00").getTime() - d.getTime()) / 86400000);
+  const base = new Intl.DateTimeFormat("zh-TW", { timeZone: "Asia/Taipei", month: "long", day: "numeric", weekday: "short" }).format(d);
+  return diff === 0 ? `今天・${base}` : diff === 1 ? `昨天・${base}` : base;
 }

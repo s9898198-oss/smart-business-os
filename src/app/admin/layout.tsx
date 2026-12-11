@@ -5,7 +5,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const user = await requirePlatformAdmin();
   const nav: NavItem[] = [
     { href: "/admin", label: "商家清單", icon: "tenants", exact: true },
-    { href: "/admin/tenants/new", label: "新增商家", icon: "grid" },
+    { href: "/admin/tenants/new", label: "新增商家", icon: "add" },
     { href: "/admin/audit", label: "操作紀錄", icon: "audit" },
   ];
   return (
@@ -13,6 +13,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       workspace="平台管理後台"
       roleLabel="平台管理員"
       nav={nav}
+      navLabel="平台"
       secondary={[]}
       footerNote={user.email}
       mobileTabs={[...nav, { href: "/admin/more", label: "更多", icon: "more" }]}
