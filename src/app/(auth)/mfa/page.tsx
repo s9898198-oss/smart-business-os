@@ -19,7 +19,7 @@ export default async function MfaPage({ searchParams }: { searchParams: Promise<
     return (
       <>
         <h1 className="m-0 text-[22px] font-bold tracking-[-0.01em]">輸入驗證碼</h1>
-        <p className="m-0 text-subtle-foreground">打開手機的驗證器 App（例如 Google Authenticator），輸入 Smart Business OS 顯示的 6 位數字。</p>
+        <p className="m-0 text-subtle-foreground">打開手機的驗證器 App（例如 Google Authenticator），輸入「BOS」顯示的 6 位數字（較早設定的帳號會顯示舊名稱 Smart Business OS）。</p>
         <MfaVerify factorId={factor!.id} next={next} />
       </>
     );

@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendMail } from "@/lib/mailer";
 import { env } from "@/lib/env";
+import { BRAND_SHORT } from "@/components/brand";
 import { safeNext } from "@/lib/safe-next";
 import { getSessionUser } from "@/lib/session";
 import { writeAudit } from "@/lib/audit";
@@ -30,7 +31,7 @@ export async function requestPasswordReset(_: FormState, form: FormData): Promis
   const { data, error } = await admin.auth.admin.generateLink({ type: "recovery", email });
   if (error || !data?.properties?.hashed_token) return generic; // 不透露帳號是否存在
   const url = `${env.siteUrl()}/auth/confirm?token_hash=${data.properties.hashed_token}&type=recovery&next=/reset-password`;
-  await sendMail(email, "【Smart Business OS】重設密碼", ["我們收到重設密碼的要求。", "如果不是你本人操作，請忽略這封信，你的密碼不會改變。"], { label: "重設密碼", url });
+  await sendMail(email, `【${BRAND_SHORT}】重設密碼`, ["我們收到重設密碼的要求。", "如果不是你本人操作，請忽略這封信，你的密碼不會改變。"], { label: "重設密碼", url });
   return generic;
 }
 
@@ -59,7 +60,7 @@ export async function startMfaEnroll(): Promise<{ factorId: string; qr: string; 
   for (const f of factors?.all ?? []) {
     if (f.status === "unverified") await supabase.auth.mfa.unenroll({ factorId: f.id });
   }
-  const { data, error } = await supabase.auth.mfa.enroll({ factorType: "totp", friendlyName: `SBOS-${Date.now()}`, issuer: "Smart Business OS" });
+  const { data, error } = await supabase.auth.mfa.enroll({ factorType: "totp", friendlyName: `${BRAND_SHORT}-${Date.now()}`, issuer: BRAND_SHORT });
   if (error || !data) return { error: "無法開始設定兩步驟驗證，請重新整理再試" };
   return { factorId: data.id, qr: data.totp.qr_code, secret: data.totp.secret };
 }
