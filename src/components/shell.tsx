@@ -117,7 +117,7 @@ export function Shell({
       </nav>
 
       {/* 手機版：上方商家名稱 */}
-      <div className="md:hidden sticky top-0 z-10 bg-background/85 backdrop-blur-xl pt-[env(safe-area-inset-top)]">
+      <div className="md:hidden sticky top-0 z-10 bg-background/85 backdrop-blur-xl pt-[env(safe-area-inset-top)] no-callout">
         <div className="flex items-center gap-2.5 px-4 h-13 min-h-[52px]">
           <Link href="/select" className="flex items-center gap-2.5 min-w-0 flex-1">
             <WorkspaceMark name={workspace} logoUrl={logoUrl} color={primaryColor} size={28} />
@@ -138,7 +138,7 @@ export function Shell({
       {/* 手機版：底部導覽（拇指可及） */}
       <nav
         aria-label="主選單"
-        className="md:hidden fixed inset-x-0 bottom-0 z-10 bg-background/85 backdrop-blur-xl grid pb-[env(safe-area-inset-bottom)]"
+        className="md:hidden fixed inset-x-0 bottom-0 z-10 bg-background/85 backdrop-blur-xl grid pb-[env(safe-area-inset-bottom)] no-callout"
         style={{ gridTemplateColumns: `repeat(${mobileTabs.length}, minmax(0, 1fr))` }}
       >
         {mobileTabs.map((item) => {
@@ -151,6 +151,7 @@ export function Shell({
               aria-current={active ? "page" : undefined}
               aria-label={item.label}
               title={item.label}
+              draggable={false}
               className={cn("h-[60px] flex items-center justify-center", active ? "text-foreground" : "text-muted-foreground/70")}
             >
               <span className="h-12 w-16 rounded-[12px] flex items-center justify-center active:bg-hover state-transition">
