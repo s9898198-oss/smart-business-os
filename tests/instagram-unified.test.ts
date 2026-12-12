@@ -7,7 +7,7 @@ import { igAuthorizeUrl, igUnsubscribe } from "@/lib/integrations/instagram";
 import { OAUTH_COOKIE } from "@/lib/integrations/paths";
 
 const mocks = vi.hoisted(() => ({
-  save: vi.fn(), audit: vi.fn(), tenant: vi.fn(), available: vi.fn(), find: vi.fn(), thread: vi.fn(), customer: vi.fn(),
+  save: vi.fn(), audit: vi.fn(), tenant: vi.fn(), available: vi.fn(), customer: vi.fn(), enqueue: vi.fn(), process: vi.fn(),
 }));
 vi.mock("@/lib/audit", () => ({ writeAudit: mocks.audit }));
 vi.mock("@/lib/tenant", () => ({ authorizeTenantAction: mocks.tenant }));
@@ -15,10 +15,12 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({
   rpc: mocks.customer,
   from: () => ({ select() { return this; }, eq() { return this; }, in() { return { data: [] }; }, update() { return this; } }),
 }) }));
-vi.mock("@/lib/inbox/store", () => ({ saveThreads: mocks.thread }));
 vi.mock("@/lib/integrations/store", async (original) => ({
   ...await original<typeof import("@/lib/integrations/store")>(), assertAvailable: mocks.available,
-  saveConnection: mocks.save, findByAccount: mocks.find, getToken: async () => "demo-only", ensureFreshGrant: async () => true,
+  saveConnection: mocks.save, getToken: async () => "demo-only",
+}));
+vi.mock("@/lib/integrations/ig-webhook", async (original) => ({
+  ...await original<typeof import("@/lib/integrations/ig-webhook")>(), enqueueEvents: mocks.enqueue, processQueue: mocks.process,
 }));
 
 const token = "demo-only";
@@ -113,23 +115,39 @@ describe("Instagram 統一登入，不需要 Facebook 粉專", () => {
     expect(calls[0].init.method).toBe("DELETE");
     expect(calls[0].u.pathname).toBe(`/v27.0/${account.id}/subscribed_apps`);
   });
-  it("收到符合簽章的 IG 私訊，只在指定商家建檔並記錄收到的訊息", async () => {
-    mocks.find.mockResolvedValue({ id: "link", tenant_id: "shop-a", auto_create_customers: true });
-    mocks.customer.mockResolvedValue({ data: true });
-    mocks.thread.mockResolvedValue({ added: 1 });
+  describe("Webhook：先放進待處理區、馬上回 200，再在背景確認授權後寫入", () => {
     const raw = JSON.stringify({ object: "instagram", entry: [{ id: account.id, messaging: [{
-      sender: { id: "33" }, recipient: { id: account.id }, message: { mid: "test-msg", text: "預約測試" },
+      sender: { id: "33" }, recipient: { id: account.id }, timestamp: 1765500000000, message: { mid: "test-msg", text: "預約測試" },
     }] }] });
-    const send = (sig: string) => webhook(new Request("https://example.test/api/instagram/webhook", {
+    const send = (sig = "sha256=" + createHmac("sha256", "fake-secret").update(raw).digest("hex")) => webhook(new Request("https://example.test/api/instagram/webhook", {
       method: "POST", headers: { "x-hub-signature-256": sig }, body: raw,
     }));
-    expect((await send("sha256=bad")).status).toBe(401);
-    expect(mocks.find).not.toHaveBeenCalled();
-    const res = await send("sha256=" + createHmac("sha256", "fake-secret").update(raw).digest("hex"));
-    expect(await res.json()).toMatchObject({ saved: 1 });
-    expect(mocks.find).toHaveBeenCalledWith(expect.anything(), "instagram", account.id);
-    expect(mocks.customer).toHaveBeenCalledWith("ig_ensure_customer", expect.objectContaining({ p_tenant: "shop-a", p_igsid: "33" }));
-    expect(mocks.thread.mock.calls[0].slice(1)).toMatchObject(["shop-a", "meta", [{ messages: [{ direction: "in", body: "預約測試" }] }]]);
-    expect(calls.every(c => !c.init.method || c.init.method === "GET")).toBe(true);
+
+    it("簽章對：放進待處理區（含原始發送時間）、回 200，再處理待處理區；Webhook 本身不呼叫 Meta", async () => {
+      mocks.enqueue.mockResolvedValue(1);
+      mocks.process.mockResolvedValue({ saved: 1 });
+      expect((await send("sha256=bad")).status).toBe(401);
+      expect(mocks.enqueue).not.toHaveBeenCalled();
+      const res = await send();
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ok: true, queued: 1 });
+      expect(mocks.enqueue.mock.calls[0][1]).toEqual([{ accountId: account.id, contactId: "33", mid: "test-msg", direction: "in", body: "預約測試", sentAt: new Date(1765500000000).toISOString() }]);
+      expect(mocks.process).toHaveBeenCalledTimes(1);
+      expect(calls).toHaveLength(0);
+    });
+
+    it("放不進待處理區（資料庫暫時故障）才回 500，讓 Meta 重送", async () => {
+      mocks.enqueue.mockRejectedValue(new Error("db down"));
+      expect((await send()).status).toBe(500);
+      expect(mocks.process).not.toHaveBeenCalled();
+    });
+
+    it("背景處理失敗（例如 Meta 暫時連不到）仍回 200：私訊已在待處理區，照時間表重試，不會被 Meta 停用通知", async () => {
+      mocks.enqueue.mockResolvedValue(1);
+      mocks.process.mockRejectedValue(new Error("Meta down"));
+      const res = await send();
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ok: true, queued: 1 });
+    });
   });
 });

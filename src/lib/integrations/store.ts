@@ -8,11 +8,11 @@ import { igBusinessId, igConfig, igHasAccount, igUnsubscribe, isAuthError, isPer
  * 每一個查詢都明確帶 tenant_id。權杖只在這裡加解密，不回傳給畫面。
  */
 export type Integration = {
-  id: string; tenant_id: string; provider: string; status: string; account_id: string | null; account_name: string;
+  id: string; tenant_id: string; provider: string; status: string; account_id: string | null; account_name: string; receiving_since: string | null;
   token_last4: string; token_expires_at: string | null; data_access_expires_at: string | null; auto_create_customers: boolean;
   last_event_at: string | null; last_refresh_at: string | null; last_error: string; last_error_at: string | null; connected_at: string | null;
 };
-const COLS = "id, tenant_id, provider, status, account_id, account_name, token_last4, token_expires_at, data_access_expires_at, auto_create_customers, last_event_at, last_refresh_at, last_error, last_error_at, connected_at";
+const COLS = "id, tenant_id, provider, status, account_id, account_name, receiving_since, token_last4, token_expires_at, data_access_expires_at, auto_create_customers, last_event_at, last_refresh_at, last_error, last_error_at, connected_at";
 
 export class AccountTakenError extends Error {}
 
@@ -106,23 +106,6 @@ export async function stopReceiving(admin: SupabaseClient, it: Pick<Integration,
   const { error: e2 } = await admin.from("tenant_integrations").update({ status, token_last4: "", last_error: redact(reason), last_error_at: new Date().toISOString() })
     .eq("id", it.id).eq("tenant_id", it.tenant_id);
   if (e1 || e2) throw new Error("無法停止接收");
-}
-
-/** 收私訊前用：上次確認超過幾分鐘就重新向 Meta 確認授權還在 */
-export const GRANT_RECHECK_MS = 5 * 60_000;
-
-/**
- * Webhook 寫入前的授權確認：5 分鐘內確認過就直接用；否則向 Meta 確認一次。
- * 撤銷或轉移 → 停止接收並回 false（這則不存）；連不到 Meta → 丟錯，讓 Meta 稍後重送（不會先存進去）。
- */
-export async function ensureFreshGrant(admin: SupabaseClient, it: Integration, fetcher?: IgFetch, now = new Date()): Promise<boolean> {
-  if (it.last_refresh_at && now.getTime() - new Date(it.last_refresh_at).getTime() < GRANT_RECHECK_MS) return true;
-  if ((await verifyGrant(admin, it, fetcher)) === "revoked") {
-    await stopReceiving(admin, it, "expired", "IG 授權已撤銷或帳號已轉移，已停止接收新私訊，請重新授權");
-    return false;
-  }
-  await admin.from("tenant_integrations").update({ last_refresh_at: now.toISOString() }).eq("id", it.id).eq("tenant_id", it.tenant_id).eq("status", "connected");
-  return true;
 }
 
 export async function markError(admin: SupabaseClient, integration: Pick<Integration, "id" | "tenant_id">, message: string, status?: "expired" | "error") {

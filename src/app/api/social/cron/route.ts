@@ -2,6 +2,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { socialConfig, syncEnabled } from "@/lib/social/sync";
 import { inboxConfig, syncMeta } from "@/lib/inbox/sync";
 import { dailyCheck } from "@/lib/integrations/store";
+import { processQueue } from "@/lib/integrations/ig-webhook";
 
 /**
  * 每天一次的保底同步（Vercel 排程，免費版一天一次）。平常靠打開「社群排程」「粉專訊息」頁自動更新。
@@ -32,6 +33,8 @@ export async function GET(req: Request) {
 
   // 商家自己連結的 IG：檢查已授權的資產與已知到期日，失效時提醒商家重新授權
   try { out.integrations = await dailyCheck(admin); } catch (e) { out.integrations = fail(e); }
+  // IG 私訊待處理區：之前暫時無法向 Meta 確認授權的，到時間就再試一次
+  try { out.igQueue = await processQueue(admin, { limit: 500 }); } catch (e) { out.igQueue = fail(e); }
 
   return Response.json({ ok: true, ...out });
 }
