@@ -106,4 +106,5 @@ do $$ begin
     update public.modules set dev_status = 'beta', stage_label = '搬遷' where key = 'social' and dev_status = 'planned';
   end if;
 end $$;
-update public.modules set description = '社群貼文排程（讀取 Post for Me、Buffer）' where key = 'social' and description like '第七階段開發%';
+update public.modules set description = '社群貼文排程（讀取 Post for Me、Buffer）'
+  where key = 'social' and (description like '第七階段開發%' or description = '社群貼文排程與自動發布');
