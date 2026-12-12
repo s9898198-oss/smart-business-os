@@ -1,5 +1,5 @@
 /**
- * 商家自己的 Instagram 私訊（Facebook 登入商家版＋Webhook）：簽章、解析、加密、跨商家隔離、去重、未回覆追蹤、每日檢查。
+ * 商家自己的 Instagram 私訊（統一登入＋Webhook）：簽章、解析、加密、跨商家隔離、去重、未回覆追蹤、每日檢查。
  * 不連真的 Meta：用假的回應模擬。訊息內容全是假的。
  */
 import { createHmac, randomBytes } from "node:crypto";
@@ -15,13 +15,13 @@ process.env.INSTAGRAM_WEBHOOK_VERIFY_TOKEN = "verify_test_token";
 
 import { decryptSecret, encryptSecret, redact } from "@/lib/integrations/crypto";
 import { parseInstagramPayload, processInstagramWebhook, verifySignature } from "@/lib/integrations/ig-webhook";
-import { AccountTakenError, dailyCheck, disconnect, getToken, saveConnection } from "@/lib/integrations/store";
+import { AccountTakenError, DifferentAccountError, assertAvailable, dailyCheck, disconnect, getToken, saveConnection } from "@/lib/integrations/store";
 import { igAuthorizeUrl, type IgFetch } from "@/lib/integrations/instagram";
 import { GET as webhookGet, POST as webhookPost } from "@/app/api/instagram/webhook/route";
 
 let ownerA: SupabaseClient, staffA: SupabaseClient, ownerB: SupabaseClient;
 let tA: string, tB: string, tC: string, uA: string;
-const IG_A = uniq("ig_a"), IG_B = uniq("ig_b"), IG_C = uniq("ig_c");
+const IG_A = Date.now().toString(), IG_B = IG_A + "1", IG_C = IG_A + "2";
 
 const calls: { url: string; method: string }[] = [];
 function fakeMeta(routes: { match: (u: URL, method: string) => boolean; body: unknown; status?: number }[]): IgFetch {
@@ -53,9 +53,9 @@ beforeAll(async () => {
   ]);
   [ownerA, staffA, ownerB] = await Promise.all([signIn(oA, true), signIn(sA, false), signIn(oB, true)]);
   const base = { userId: uA, provider: "instagram" as const, tokenExpiresAt: null, dataAccessExpiresAt: null, scopes: ["instagram_basic", "instagram_manage_messages"] };
-  await saveConnection(admin, { ...base, tenantId: tA, accountId: IG_A, accountName: "shop_a", pageId: "page_a", pageName: "A 粉專", token: "EAAtokenAAAA1111" });
-  await saveConnection(admin, { ...base, tenantId: tB, userId: oB.id, accountId: IG_B, accountName: "shop_b", pageId: "page_b", pageName: "B 粉專", token: "EAAtokenBBBB2222" });
-  await saveConnection(admin, { ...base, tenantId: tC, accountId: IG_C, accountName: "shop_c", pageId: "page_c", pageName: "C 粉專", token: "EAAtokenCCCC3333" });
+  await saveConnection(admin, { ...base, tenantId: tA, accountId: IG_A, accountName: "shop_a", businessId: "100", configId: "cfg_test", token: "EAAtokenAAAA1111" });
+  await saveConnection(admin, { ...base, tenantId: tB, userId: oB.id, accountId: IG_B, accountName: "shop_b", businessId: "100", configId: "cfg_test", token: "EAAtokenBBBB2222" });
+  await saveConnection(admin, { ...base, tenantId: tC, accountId: IG_C, accountName: "shop_c", businessId: "100", configId: "cfg_test", token: "EAAtokenCCCC3333" });
 });
 
 describe("基本元件", () => {
@@ -81,9 +81,10 @@ describe("基本元件", () => {
   });
 
   it("授權網址：帶 config_id、走 facebook.com、用授權碼模式", () => {
-    const u = new URL(igAuthorizeUrl({ appId: "1", configId: "cfg", version: "v26.0", redirectUri: "https://x.test/api/instagram/oauth/callback", state: "s" }));
+    const u = new URL(igAuthorizeUrl({ appId: "1", configId: "cfg", redirectUri: "https://x.test/api/instagram/oauth/callback", state: "s" }));
+    expect(u.searchParams.get("prompt")).toBe("login");
     expect(u.host).toBe("www.facebook.com");
-    expect(u.pathname).toBe("/v26.0/dialog/oauth");
+    expect(u.pathname).toBe("/dialog/oauth");
     expect(u.searchParams.get("config_id")).toBe("cfg");
     expect(u.searchParams.get("response_type")).toBe("code");
     expect(u.searchParams.get("state")).toBe("s");
@@ -177,9 +178,16 @@ describe("Webhook 寫入與跨商家隔離", () => {
     expect(raw!.token_cipher).not.toContain("EAAtokenAAAA");
   });
 
-  it("同一個 IG 帳號不能同時接在兩家", async () => {
-    await expect(saveConnection(admin, { tenantId: tB, userId: uA, provider: "instagram", accountId: IG_A, accountName: "shop_a", pageId: "page_a", pageName: "", token: "EAAx0000", tokenExpiresAt: null, dataAccessExpiresAt: null, scopes: [] }))
-      .rejects.toBeInstanceOf(AccountTakenError);
+  it("同一個 IG 帳號不能同時接在兩家；已連結的商家要先中斷才能換別的 IG", async () => {
+    const tD = (await admin.from("tenants").insert({ name: "ig-d", slug: uniq("ig-d"), industry_key: "marketing_social" }).select("id").single()).data!.id as string;
+    const grab = (tenantId: string) => saveConnection(admin, { tenantId, userId: uA, provider: "instagram", accountId: IG_A, accountName: "shop_a", businessId: "100", configId: "cfg_test", token: "EAAx0000", tokenExpiresAt: null, dataAccessExpiresAt: null, scopes: [] });
+    // 還沒連結的 D 想接 A 正在用的 IG → 拒絕（資料庫唯一索引擋下）
+    await expect(grab(tD)).rejects.toBeInstanceOf(AccountTakenError);
+    await expect(assertAvailable(admin, tD, IG_A)).rejects.toBeInstanceOf(AccountTakenError);
+    // 已經連著自己 IG 的 B 想換成別的 IG → 要先中斷
+    await expect(grab(tB)).rejects.toBeInstanceOf(DifferentAccountError);
+    const { data } = await admin.from("tenant_integrations").select("tenant_id").eq("account_id", IG_A).neq("status", "disconnected");
+    expect(data).toEqual([{ tenant_id: tA }]);
   });
 });
 
@@ -207,24 +215,29 @@ describe("Webhook 網址", () => {
 });
 
 describe("每日檢查與中斷", () => {
-  it("debug_token 說無效 → 已失效；資料存取快到期 → 提醒；有效 → 正常", async () => {
-    const soon = Math.floor(Date.now() / 1000) + 5 * 86400;
-    const r = await dailyCheck(admin, fakeMeta([{
-      match: (u) => u.pathname.endsWith("/debug_token"),
-      body: { data: { is_valid: true, expires_at: 0, data_access_expires_at: soon } },
-    }]));
+  it("統一登入檢查資產，資料存取快到期提醒，失效就停止重試", async () => {
+    const soon = new Date(Date.now() + 5 * 86400_000).toISOString();
+    await admin.from("tenant_integrations").update({ data_access_expires_at: soon }).eq("tenant_id", tA);
+    const r = await dailyCheck(admin, fakeMeta([
+      { match: (u) => u.pathname.endsWith("/me"), body: { client_business_id: "100" } },
+      { match: (u) => u.pathname.endsWith("/me/assigned_instagram_accounts"), body: { data: [{ id: IG_A }] } },
+    ]));
     expect(r.checked).toBeGreaterThanOrEqual(3);
-    const { data: a } = await admin.from("tenant_integrations").select("status, last_error, data_access_expires_at").eq("tenant_id", tA).single();
-    expect(a!.status).toBe("connected");
+    const { data: a } = await admin.from("tenant_integrations").select("status, last_error, page_id").eq("tenant_id", tA).single();
+    expect(a).toMatchObject({ status: "connected", page_id: null });
     expect(a!.last_error).toContain("資料存取權限");
-    await dailyCheck(admin, fakeMeta([{ match: (u) => u.pathname.endsWith("/debug_token"), body: { data: { is_valid: false, error: { message: "Session has expired" } } } }]));
     const { data: b } = await admin.from("tenant_integrations").select("status").eq("tenant_id", tB).single();
     expect(b!.status).toBe("expired");
+    await dailyCheck(admin, fakeMeta([{ match: () => true, status: 400, body: { error: { code: 190 } } }]));
+    const { data: expired } = await admin.from("tenant_integrations").select("status").eq("tenant_id", tA).single();
+    expect(expired!.status).toBe("expired");
   });
 
   it("中斷連結：權杖刪掉、不再收訊息，對話與客戶保留", async () => {
+    calls.length = 0;
     await disconnect(admin, tA, "instagram", fakeMeta([{ match: (_u, m) => m === "DELETE", body: { success: true } }]));
     const { data } = await admin.from("tenant_integrations").select("id, tenant_id, status").eq("tenant_id", tA).single();
+    expect(calls[0]).toEqual({ method: "DELETE", url: `https://graph.facebook.com/v27.0/${IG_A}/subscribed_apps` });
     expect(data!.status).toBe("disconnected");
     expect(await getToken(admin, data!)).toBeNull();
     const r = await processInstagramWebhook(admin, dm(IG_A, uniq("igsid_1"), uniq("mid_after"), "還在嗎", 1765509999000), { fetcher: fakeMeta([]) });

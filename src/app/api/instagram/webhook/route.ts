@@ -27,8 +27,8 @@ export async function POST(req: Request) {
   try {
     const r = await processInstagramWebhook(createAdminClient(), payload);
     return Response.json({ ok: true, saved: r.saved });
-  } catch (e) {
-    console.error("[instagram webhook] 寫入失敗", e instanceof Error ? e.message.slice(0, 200) : "unknown");
+  } catch {
+    console.error("[instagram webhook] 寫入失敗");
     return new Response("retry", { status: 500 });
   }
 }

@@ -30,7 +30,7 @@ export async function GET(req: Request) {
     if (it && ib.token) out.meta = await syncMeta(admin, it);
   } catch (e) { out.meta = fail(e); }
 
-  // 商家自己連結的 IG：權杖快到期自動續期、失效的標出來讓商家重新授權
+  // 商家自己連結的 IG：檢查已授權的資產與已知到期日，失效時提醒商家重新授權
   try { out.integrations = await dailyCheck(admin); } catch (e) { out.integrations = fail(e); }
 
   return Response.json({ ok: true, ...out });

@@ -98,7 +98,7 @@ export default async function InboxPage({ params, searchParams }: { params: Prom
         </div>
         {q ? <p className="m-0 mb-2 px-5 md:px-0 text-[13px] text-muted-foreground">「{q}」：名字或內容符合的對話 {(threads ?? []).length} 串{hits !== null && hits > 150 ? "（內容符合太多，只列最近的前 150 串）" : ""}</p> : null}
         <Panel>
-          {!(threads ?? []).length ? <EmptyState title={q || f ? "沒有符合的對話" : "還沒有對話"} body={q || f ? "換個條件試試看。" : "匯入均祐企業的舊對話，或接上粉專權杖後同步，對話就會出現在這裡。"} /> : (
+          {!(threads ?? []).length ? <EmptyState title={q || f ? "沒有符合的對話" : "還沒有對話"} body={q || f ? "換個條件試試看。" : "到「串接管理」連結 Instagram，客人傳來的新私訊就會出現在這裡。"} /> : (
             <ul className="m-0 p-0 list-none">
               {(threads ?? []).map((x) => {
                 const c = (Array.isArray(x.customers) ? x.customers[0] : x.customers) as { name: string } | null;

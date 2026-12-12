@@ -15,9 +15,10 @@ const RESULT: Record<string, [kind: "ok" | "error" | "warn", text: string]> = {
   forbidden: ["error", "你的角色沒有「串接管理」權限。"],
   module: ["error", "要先開通「客戶」功能，才能接收 IG 私訊。"],
   not_configured: ["error", "平台還沒設定 Instagram 應用程式，請聯絡我們。"],
-  scopes: ["error", "授權時有權限沒勾（IG 基本資料、IG 私訊、粉專清單、粉專通知設定），請按「重新授權」並全部同意。"],
-  no_ig: ["error", "授權的粉專沒有連 IG 專業帳號。請先在 IG 設定把帳號切成專業帳號並連到粉專，再重新授權。"],
-  multiple: ["error", "授權時選了不只一個 IG 帳號。一家商家接一個 IG，請按「重新授權」只勾一個粉專與 IG。"],
+  scopes: ["error", "請確認已授權 IG 基本資料與私訊，並在 Instagram 開啟「允許存取訊息」，再試一次。"],
+  no_ig: ["error", "找不到已授權的 IG 專業帳號。請確認帳號為商業或創作者帳號，並選擇正確的商業資產組合。"],
+  multiple: ["error", "授權時選了不只一個 IG 帳號。一家商家接一個 IG，請按「重新授權」只選一個 IG 帳號。"],
+  switch: ["error", "重新授權請選原本的 IG。若要更換帳號，請先中斷原有連結。"],
   taken: ["error", "這個 Instagram 帳號已經連結在另一家商家，要先在那一家中斷連結。"],
   failed: ["error", "連結失敗，請稍後再試。原因已記在操作紀錄。"],
 };
@@ -35,13 +36,13 @@ export default async function IntegrationsPage({ params, searchParams }: { param
 
   const supabase = await createClient();
   const { data: it } = await supabase.from("tenant_integrations")
-    .select("status, account_name, page_name, data_access_expires_at, token_last4, token_expires_at, auto_create_customers, last_event_at, last_refresh_at, last_error, last_error_at, connected_at")
+    .select("status, account_name, data_access_expires_at, token_last4, token_expires_at, auto_create_customers, last_event_at, last_refresh_at, last_error, last_error_at, connected_at")
     .eq("tenant_id", ctx.tenant.id).eq("provider", "instagram").maybeSingle();
   const ready = igReady() && hasEncryptionKey();
   const crmOn = ctx.activeModules.has("crm");
   const live = it && it.status !== "disconnected";
   const result = sp.ig ? RESULT[sp.ig] : undefined;
-  const connectHref = `/api/instagram/oauth/start?slug=${encodeURIComponent(slug)}${it ? "&re=1" : ""}`;
+  const connectHref = `/api/instagram/oauth/start?slug=${encodeURIComponent(slug)}`;
   const st = it ? STATUS[it.status] : undefined;
   const today = todayTaipei();
   const daysLeft = it?.token_expires_at ? Math.round((new Date(it.token_expires_at.slice(0, 10)).getTime() - new Date(today).getTime()) / 86400_000) : null;
@@ -59,18 +60,17 @@ export default async function IntegrationsPage({ params, searchParams }: { param
             </div>
             {live ? (
               <ul className="m-0 p-0 list-none grid gap-1 text-[13px] text-muted-foreground">
-                {it.page_name ? <li>粉專：{it.page_name}</li> : null}
                 <li>連結時間：{it.connected_at ? formatDateTime(it.connected_at) : "—"}・權杖末 4 碼 {it.token_last4 || "—"}</li>
-                <li>權杖到期：{it.token_expires_at ? `${formatDateTime(it.token_expires_at)}（剩 ${daysLeft} 天）` : "不會過期（系統每天檢查是否仍有效）"}</li>
+                <li>權杖到期：{it.token_expires_at ? `${formatDateTime(it.token_expires_at)}（剩 ${daysLeft} 天）` : "Meta 未提供到期日"}</li>
                 {it.data_access_expires_at ? <li>資料存取權限到期：{formatDateTime(it.data_access_expires_at)}</li> : null}
                 <li>最後收到私訊通知：{it.last_event_at ? formatDateTime(it.last_event_at) : "還沒收到"}</li>
                 {it.last_error ? <li className="text-danger">{it.last_error_at ? `${formatDateTime(it.last_error_at)} ` : ""}{it.last_error}</li> : null}
               </ul>
             ) : (
-              <p className="m-0 text-[13px] text-muted-foreground">連結後，客人傳到你 IG 的私訊會即時進到「粉專訊息」，新的人自動建立客戶，客人在等回覆的會標出來。按下去會用 Facebook 登入，選你的粉專與連在上面的 IG（要是專業帳號），一次選一個。IG App 的「設定 → 訊息 → 連結的工具」要允許存取訊息。</p>
+              <p className="m-0 text-[13px] text-muted-foreground">用 Instagram 或 Facebook 登入，選擇商業資產組合及一個 IG 專業帳號，不需要 Facebook 粉專。BOS 會讀取帳號資料來辨識你的店家，並接收新私訊、建立客戶及標示待回覆的對話。請在 IG 開啟「允許存取訊息」。</p>
             )}
             {!crmOn ? <Notice kind="warn">要先開通「客戶」功能才能接收 IG 私訊。</Notice> : null}
-            {!ready ? <Notice kind="info">平台還沒設定 Meta 應用程式（META_APP_ID、META_APP_SECRET、META_LOGIN_CONFIG_ID、INTEGRATION_ENCRYPTION_KEY），設定好之後這裡就能連結。</Notice> : null}
+            {!ready ? <Notice kind="info">平台還沒設定 Meta 應用程式（META_APP_ID、META_APP_SECRET、META_LOGIN_CONFIG_ID、INSTAGRAM_WEBHOOK_VERIFY_TOKEN、INTEGRATION_ENCRYPTION_KEY），設定好之後這裡就能連結。</Notice> : null}
             <div className="flex flex-wrap items-center gap-3">
               {ready && crmOn ? <a href={connectHref} className="inline-flex items-center h-10 px-4 rounded-[12px] bg-foreground text-on-foreground text-[14px] font-semibold">{live ? (it.status === "connected" ? "重新授權" : "重新授權（修復）") : "連結 Instagram"}</a> : null}
               {live ? <Link href={`/app/${slug}/crm/inbox?f=waiting`} className="inline-flex items-center h-10 px-4 rounded-[12px] border border-border bg-surface text-[14px] font-semibold hover:bg-hover">看客人在等回覆</Link> : null}

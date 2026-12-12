@@ -68,7 +68,8 @@ export async function processInstagramWebhook(admin: SupabaseClient, payload: un
     // 沒有商家連著這個帳號（或已中斷）→ 不存
     if (!it) { res.ignored += list.length; continue; }
     // 商家的「客戶」功能沒開通或已到期 → 不存（資料歸屬在客戶功能底下）
-    const { data: active } = await admin.rpc("module_active", { p_tenant: it.tenant_id, p_module: "crm" });
+    const { data: active, error: moduleError } = await admin.rpc("module_active", { p_tenant: it.tenant_id, p_module: "crm" });
+    if (moduleError) throw new Error("無法確認客戶功能授權");
     if (!active) { res.ignored += list.length; continue; }
     res.tenants++;
 
