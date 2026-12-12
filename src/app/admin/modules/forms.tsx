@@ -3,22 +3,22 @@ import { useState } from "react";
 import { ActionForm, L, Textarea } from "@/components/ui/action-form";
 import { Input, Select } from "@/components/ui/field";
 import { Status } from "@/components/ui/misc";
-import { DEV_STATUS, MODULE_CATEGORIES } from "@/lib/module-catalog";
+import { DEV_STATUS, type MenuGroup } from "@/lib/module-catalog";
 import { registerModule, updateModuleInfo } from "../actions";
 
 export type CatalogModule = {
-  key: string; name: string; description: string; category: string; dev_status: string; stage_label: string; depends_on: string[]; sort_order: number;
+  key: string; name: string; description: string; group_key: string; dev_status: string; stage_label: string; depends_on: string[]; sort_order: number;
 };
 
-function InfoFields({ m }: { m?: CatalogModule }) {
+function InfoFields({ m, groups }: { m?: CatalogModule; groups: MenuGroup[] }) {
   return (
     <>
       <div className="grid gap-3 md:grid-cols-2">
         <L label="功能名稱"><Input name="name" required maxLength={40} defaultValue={m?.name} placeholder="例如：客戶追蹤" /></L>
         <L label="預計階段" hint="選填，例如：第三階段"><Input name="stageLabel" maxLength={20} defaultValue={m?.stage_label} /></L>
-        <L label="分類">
-          <Select name="category" defaultValue={m?.category ?? "other"}>
-            {Object.entries(MODULE_CATEGORIES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        <L label="大分類" hint="商家後台選單裡放在哪一類">
+          <Select name="group" defaultValue={m?.group_key ?? groups[0]?.key}>
+            {groups.map((g) => <option key={g.key} value={g.key}>{g.name}</option>)}
           </Select>
         </L>
         <L label="開發狀態" hint="已上架、測試中才能開給商家">
@@ -32,7 +32,7 @@ function InfoFields({ m }: { m?: CatalogModule }) {
   );
 }
 
-export function ModuleRow({ module: m, inUse, depNames }: { module: CatalogModule; inUse: number; depNames: string[] }) {
+export function ModuleRow({ module: m, inUse, depNames, groups }: { module: CatalogModule; inUse: number; depNames: string[]; groups: MenuGroup[] }) {
   const [open, setOpen] = useState(false);
   const st = DEV_STATUS[m.dev_status] ?? DEV_STATUS.planned;
   return (
@@ -57,7 +57,7 @@ export function ModuleRow({ module: m, inUse, depNames }: { module: CatalogModul
       </div>
       {open ? (
         <ActionForm action={updateModuleInfo} hidden={{ key: m.key }} submit="儲存">
-          <InfoFields m={m} />
+          <InfoFields m={m} groups={groups} />
           {m.dev_status !== "retired" && inUse > 0 ? <p className="m-0 text-[12px] text-muted-foreground">改成停售後，已開通的 {inUse} 家商家可以繼續使用到到期日，只是不能再開給新商家。</p> : null}
         </ActionForm>
       ) : null}
@@ -65,13 +65,13 @@ export function ModuleRow({ module: m, inUse, depNames }: { module: CatalogModul
   );
 }
 
-export function RegisterModuleForm({ modules }: { modules: { key: string; name: string }[] }) {
+export function RegisterModuleForm({ modules, groups }: { modules: { key: string; name: string }[]; groups: MenuGroup[] }) {
   return (
     <ActionForm action={registerModule} hidden={{}} submit="新增功能" kind="primary" resetOnSuccess>
       <L label="功能代號" hint="程式裡用的英文代號，建立後不能修改。只能用小寫英文、數字和底線，例如 case_tracking">
         <Input name="key" required pattern="[a-z][a-z0-9_]{1,29}" autoCapitalize="off" autoCorrect="off" spellCheck={false} placeholder="case_tracking" />
       </L>
-      <InfoFields />
+      <InfoFields groups={groups} />
       <fieldset className="m-0 p-0 border-0 flex flex-col gap-2">
         <legend className="text-[13px] font-medium mb-1.5">需要先開通的功能（選填，建立後不能修改）</legend>
         <div className="flex flex-wrap gap-x-5 gap-y-2">

@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { requireUser, type SessionUser } from "@/lib/session";
 import { writeAudit } from "@/lib/audit";
 
-export type ModuleInfo = { key: string; name: string; description: string; depends_on: string[]; sort_order: number; category: string; dev_status: string; stage_label: string };
+export type ModuleInfo = { key: string; name: string; description: string; depends_on: string[]; sort_order: number; group_key: string; dev_status: string; stage_label: string };
 export type Entitlement = { module_key: string; status: string; starts_on: string; expires_on: string | null };
 
 export type TenantContext = {
@@ -67,7 +67,7 @@ export const getTenantContext = cache(async (slug: string): Promise<TenantContex
   const [{ data: m }, { data: access }, { data: modules }, { data: ents }] = await Promise.all([
     supabase.from("memberships").select("status, roles(key, name, rank)").eq("tenant_id", t.id).eq("user_id", user.id).maybeSingle(),
     supabase.rpc("my_tenant_access", { p_tenant: t.id }),
-    supabase.from("modules").select("key, name, description, depends_on, sort_order, category, dev_status, stage_label").order("sort_order"),
+    supabase.from("modules").select("key, name, description, depends_on, sort_order, group_key, dev_status, stage_label").order("sort_order"),
     supabase.from("tenant_entitlements").select("module_key, status, starts_on, expires_on").eq("tenant_id", t.id),
   ]);
   const a = access as { is_member: boolean; permissions: string[]; active_modules: string[] } | null;

@@ -1,13 +1,5 @@
-/** 功能目錄共用的分類與開發狀態（總後台、新增商家、商家頁共用）。 */
-export const MODULE_CATEGORIES: Record<string, string> = {
-  customer: "客戶經營",
-  sales: "銷售與案件",
-  booking: "預約與收款",
-  marketing: "行銷與社群",
-  ai: "AI 智慧",
-  integration: "串接",
-  other: "其他",
-};
+/** 功能目錄共用的開發狀態（總後台、新增商家、商家頁共用）。大分類存在資料表 menu_groups（D-048）。 */
+export type MenuGroup = { key: string; scope: "platform" | "tenant"; name: string; sort_order: number };
 
 export const DEV_STATUS: Record<string, { label: string; tone: "ok" | "warn" | "muted" }> = {
   planned: { label: "規劃中", tone: "muted" },
