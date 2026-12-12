@@ -5,13 +5,14 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { motion } from "motion/react";
 import { cn } from "@/lib/cn";
 import {
-  CalendarDays, Calculator, ChevronDown, ChevronsUpDown, ClipboardList, Home, LayoutGrid, Lock, LogOut, Menu, MessageCircle, RotateCw,
+  CalendarDays, Calculator, ChevronDown, ChevronsUpDown, ClipboardList, Home, LayoutGrid, Lock, LogOut, Menu, MessageCircle,
   MessagesSquare, Megaphone, Plus, ScrollText, Settings, ShieldCheck, Store, Users, Wallet, Tag as TagIcon, Contact, BookOpen, type LucideIcon,
 } from "lucide-react";
 import { useFluidHover, useRegisterFluidHoverItem } from "@/components/smoothui/hooks/use-fluid-hover";
 import { FluidHoverHighlight } from "@/components/smoothui/fluid-hover-highlight";
 import { UserAvatar } from "@/components/ui/identity";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { BrandMark } from "@/components/brand";
 
 const ICONS: Record<string, LucideIcon> = {
   home: Home, booking: CalendarDays, quote: Calculator, order: ClipboardList, line_confirm: Wallet, social: Megaphone, catalog: TagIcon, crm: Contact, knowledge: BookOpen,
@@ -138,22 +139,24 @@ export function Shell({
       {/* 電腦版：左側導覽 */}
       <nav aria-label="主選單" className="hidden md:flex w-[248px] shrink-0 flex-col bg-sidebar sticky top-0 h-dvh">
         <div className="px-3 pt-3 pb-2">
-          {/* 點商家名稱＝重新整理畫面（切換工作區移到左下角，只有我們團隊看得到） */}
-          <button type="button" onClick={refresh} className="w-full text-left group flex items-center gap-3 p-2.5 rounded-[14px] hover:bg-hover state-transition focus-ring" title="重新整理">
-            <span className="relative shrink-0 flex">
-              <span className="ws-mark flex">
-                <WorkspaceMark name={workspace} logoUrl={logoUrl} color={primaryColor} size={36} />
-              </span>
-              <svg className="ws-ring" viewBox="0 0 36 36" aria-hidden="true">
-                <circle cx="18" cy="18" r="16.5" pathLength={100} />
-              </svg>
+          {/* 左上角 BOS 標誌：點一下＝重新整理（像 Threads）。載入中字母變灰、一個接一個起伏；資料回來後依序從模糊浮上來變清楚 */}
+          <motion.button
+            type="button"
+            onClick={refresh}
+            whileTap={{ scale: 0.9 }}
+            transition={{ type: "spring", stiffness: 700, damping: 20, mass: 0.6 }}
+            className="flex items-center h-14 px-3 rounded-[14px] hover:bg-hover state-transition focus-ring"
+            title={`${workspace}・${roleLabel}（點一下重新整理）`}
+            aria-label={`重新整理（${workspace}）`}
+          >
+            <span className="ws-name flex">
+              <BrandMark
+                height={24}
+                letterClassName="ws-ch"
+                letterStyle={(i) => ({ "--d": `${i * 110}ms`, "--w": `${i * 160}ms` }) as React.CSSProperties}
+              />
             </span>
-            <span className="flex flex-col min-w-0 flex-1">
-              <FlowName text={workspace} className="text-[15px] font-semibold truncate leading-tight" />
-              <span className="text-[12px] text-muted-foreground leading-tight mt-0.5">{roleLabel}</span>
-            </span>
-            <RotateCw size={14} className="text-muted-foreground opacity-0 group-hover:opacity-100 state-transition" aria-hidden="true" />
-          </button>
+          </motion.button>
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-3 flex flex-col gap-5">
