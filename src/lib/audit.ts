@@ -62,4 +62,10 @@ export const ACTION_LABELS: Record<string, string> = {
   "catalog.modules": "修改成交後開通功能",
   "partner.update": "修改合作夥伴",
   "revenue_share.update": "修改分潤規則",
+  "crm.customer": "修改客戶資料",
+  "crm.identity": "綁定／解除客戶管道",
+  "crm.consent": "記錄聯絡同意",
+  "crm.task": "修改追蹤任務",
+  "crm.note": "新增客戶備註",
+  "crm.stages": "修改銷售階段",
 };
