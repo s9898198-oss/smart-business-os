@@ -17,6 +17,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       nav={nav}
       navLabel="平台"
       secondary={[{ href: "/account?next=%2Fadmin", label: "帳號安全", icon: "test" }]}
+      canSwitch
       footerNote={user.email}
       mobileTabs={[...nav.slice(0, 3), { href: "/admin/more", label: "更多", icon: "more" }]}
     >

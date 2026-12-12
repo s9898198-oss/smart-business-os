@@ -5,13 +5,14 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { motion } from "motion/react";
 import { cn } from "@/lib/cn";
 import {
-  CalendarDays, Calculator, ChevronsUpDown, ClipboardList, Home, LayoutGrid, Lock, LogOut, Menu, MessageCircle,
+  CalendarDays, Calculator, ChevronDown, ChevronsUpDown, ClipboardList, Home, LayoutGrid, Lock, LogOut, Menu, MessageCircle,
   MessagesSquare, Megaphone, Plus, ScrollText, Settings, ShieldCheck, Store, Users, Wallet, Tag as TagIcon, Contact, BookOpen, type LucideIcon,
 } from "lucide-react";
 import { useFluidHover, useRegisterFluidHoverItem } from "@/components/smoothui/hooks/use-fluid-hover";
 import { FluidHoverHighlight } from "@/components/smoothui/fluid-hover-highlight";
 import { UserAvatar } from "@/components/ui/identity";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { BrandMark } from "@/components/brand";
 
 const ICONS: Record<string, LucideIcon> = {
   home: Home, booking: CalendarDays, quote: Calculator, order: ClipboardList, line_confirm: Wallet, social: Megaphone, catalog: TagIcon, crm: Contact, knowledge: BookOpen,
@@ -25,7 +26,11 @@ export function NavIcon({ name, size = 18, className }: { name: string; size?: n
   return <Icon size={size} strokeWidth={1.8} className={className} aria-hidden="true" />;
 }
 
-export type NavItem = { href: string; label: string; icon: string; exact?: boolean; hint?: string };
+export type NavItem = {
+  href: string; label: string; icon: string; exact?: boolean; hint?: string;
+  /** 子選單（例：客戶 → 客戶名單、粉專訊息）。在這一類的頁面裡會自動展開。 */
+  children?: NavItem[];
+};
 
 function isActive(pathname: string, item: NavItem) {
   return item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(item.href + "/");
@@ -109,7 +114,7 @@ function useRefresh() {
 }
 
 export function Shell({
-  workspace, roleLabel, logoUrl, primaryColor, nav, locked, secondary, mobileTabs, footerNote, navLabel = "功能", children,
+  workspace, roleLabel, logoUrl, primaryColor, nav, locked, secondary, mobileTabs, footerNote, navLabel = "功能", canSwitch = false, children,
 }: {
   workspace: string;
   roleLabel: string;
@@ -122,6 +127,8 @@ export function Shell({
   /** 目前登入者的 Email（顯示在左下角帳號區） */
   footerNote?: string;
   navLabel?: string;
+  /** 能切換工作區（我們團隊）。一般商家只有自己一間，不顯示切換按鈕。 */
+  canSwitch?: boolean;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -132,21 +139,24 @@ export function Shell({
       {/* 電腦版：左側導覽 */}
       <nav aria-label="主選單" className="hidden md:flex w-[248px] shrink-0 flex-col bg-sidebar sticky top-0 h-dvh">
         <div className="px-3 pt-3 pb-2">
-          <Link href="/select" className="group flex items-center gap-3 p-2.5 rounded-[14px] hover:bg-hover state-transition" title="切換工作區">
-            <span className="relative shrink-0 flex">
-              <span className="ws-mark flex">
-                <WorkspaceMark name={workspace} logoUrl={logoUrl} color={primaryColor} size={36} />
-              </span>
-              <svg className="ws-ring" viewBox="0 0 36 36" aria-hidden="true">
-                <circle cx="18" cy="18" r="16.5" pathLength={100} />
-              </svg>
+          {/* 左上角 BOS 標誌：點一下＝重新整理（像 Threads）。載入中字母變灰、一個接一個起伏；資料回來後依序從模糊浮上來變清楚 */}
+          <motion.button
+            type="button"
+            onClick={refresh}
+            whileTap={{ scale: 0.9 }}
+            transition={{ type: "spring", stiffness: 700, damping: 20, mass: 0.6 }}
+            className="flex items-center h-14 px-3 rounded-[14px] hover:bg-hover state-transition focus-ring"
+            title={`${workspace}・${roleLabel}（點一下重新整理）`}
+            aria-label={`重新整理（${workspace}）`}
+          >
+            <span className="ws-name flex">
+              <BrandMark
+                height={24}
+                letterClassName="ws-ch"
+                letterStyle={(i) => ({ "--d": `${i * 110}ms`, "--w": `${i * 160}ms` }) as React.CSSProperties}
+              />
             </span>
-            <span className="flex flex-col min-w-0 flex-1">
-              <FlowName text={workspace} className="text-[15px] font-semibold truncate leading-tight" />
-              <span className="text-[12px] text-muted-foreground leading-tight mt-0.5">{roleLabel}</span>
-            </span>
-            <ChevronsUpDown size={14} className="text-muted-foreground group-hover:text-foreground" aria-hidden="true" />
-          </Link>
+          </motion.button>
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-3 flex flex-col gap-5">
@@ -155,29 +165,33 @@ export function Shell({
           {locked && locked.length > 0 ? (
             <div className="flex flex-col gap-0.5">
               <span className="label-caps px-3 pb-1">未開通</span>
-              {locked.map((l) => (
-                <span key={l.label} className="flex items-center gap-2.5 px-2.5 h-8 text-[13px] text-muted-foreground">
-                  <Lock size={14} strokeWidth={1.8} aria-hidden="true" />
-                  <span className="flex-1 truncate">{l.label}</span>
-                </span>
-              ))}
+              {locked.map((l) => <LockedItem key={l.label} label={l.label} note={l.note} />)}
             </div>
           ) : null}
         </div>
 
-        <div className="mx-3 mb-3 p-2 rounded-[14px] flex items-center gap-2.5 hover:bg-hover state-transition">
-          {footerNote ? <UserAvatar email={footerNote} size="md" /> : null}
-          <span className="flex-1 min-w-0 text-[12px] text-subtle-foreground truncate" title={footerNote}>{footerNote}</span>
-          <ThemeToggle />
-          <form action="/auth/logout" method="post">
-            <button
-              className="size-9 inline-flex items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-ring state-transition"
-              aria-label="登出"
-              title="登出"
-            >
-              <LogOut size={16} strokeWidth={1.8} aria-hidden="true" />
-            </button>
-          </form>
+        {/* 左下角：商家標誌＋完整名稱一行顯示；切換、深淺、登出放在名稱下面。不顯示 Email（滑鼠移上去才看得到登入帳號） */}
+        <div className="mx-3 mb-3 px-2.5 py-2.5 rounded-[14px] flex items-start gap-3">
+          <span className="pt-0.5" title={footerNote ? `登入帳號：${footerNote}` : undefined}>
+            <WorkspaceMark name={workspace} logoUrl={logoUrl} color={primaryColor} size={36} />
+          </span>
+          <span className="flex flex-col min-w-0 flex-1">
+            <span className="text-[15px] font-semibold leading-tight whitespace-nowrap overflow-hidden text-ellipsis" title={workspace}>{workspace}</span>
+            <span className="text-[12px] text-muted-foreground leading-tight mt-0.5 truncate">{roleLabel}</span>
+            <span className="flex items-center gap-1 mt-1.5 -ml-1.5">
+              {canSwitch ? (
+                <Link href="/select" className="size-8 inline-flex items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-ring state-transition" aria-label="切換工作區" title="切換工作區">
+                  <ChevronsUpDown size={16} strokeWidth={1.8} aria-hidden="true" />
+                </Link>
+              ) : null}
+              <ThemeToggle className="size-8" />
+              <form action="/auth/logout" method="post" className="flex">
+                <button className="size-8 inline-flex items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-ring state-transition" aria-label="登出" title="登出">
+                  <LogOut size={16} strokeWidth={1.8} aria-hidden="true" />
+                </button>
+              </form>
+            </span>
+          </span>
         </div>
       </nav>
 
@@ -262,17 +276,29 @@ export function Shell({
 function NavGroup({ label, items, pathname, onRefresh }: { label: string; items: NavItem[]; pathname: string; onRefresh: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const hover = useFluidHover(ref);
+  // 有子選單的項目：在這一類的頁面裡（例如客戶名單、粉專訊息）就展開；子項目和一般項目排在同一串，滑動底色才接得起來
+  const rows: { item: NavItem; sub: boolean; expandable: boolean; open: boolean }[] = [];
+  const rowsParent = new Map<NavItem, NavItem>();
+  for (const item of items) {
+    const kids = item.children ?? [];
+    const open = kids.length > 0 && (isActive(pathname, item) || kids.some((k) => isActive(pathname, k)));
+    rows.push({ item, sub: false, expandable: kids.length > 0, open });
+    if (open) for (const k of kids) { rows.push({ item: k, sub: true, expandable: false, open: false }); rowsParent.set(k, item); }
+  }
   return (
     <div className="flex flex-col">
       <span className="label-caps px-3 pb-1">{label}</span>
       <div ref={ref} className="relative flex flex-col gap-px" {...hover.handlers}>
         <FluidHoverHighlight hover={hover} className="rounded-[12px] bg-hover" />
-        {items.map((item, i) => (
+        {rows.map(({ item, sub, expandable, open }, i) => (
           <SideLink
-            key={item.href}
+            key={(sub ? "sub:" : "") + item.href}
             item={item}
             index={i}
-            active={isActive(pathname, item)}
+            sub={sub}
+            expandable={expandable}
+            open={open}
+            active={sub ? activeChild(pathname, rowsParent.get(item)!) === item : isActive(pathname, item)}
             current={pathname === item.href}
             onRefresh={onRefresh}
             register={hover.registerItem}
@@ -283,11 +309,23 @@ function NavGroup({ label, items, pathname, onRefresh }: { label: string; items:
   );
 }
 
+/** 子選單中目前所在的項目：網址最長符合的那一個（客戶詳細頁 → 客戶名單；粉專訊息底下 → 粉專訊息） */
+function activeChild(pathname: string, parent: NavItem) {
+  let best: NavItem | undefined;
+  for (const k of parent.children ?? []) {
+    if (isActive(pathname, k) && (!best || k.href.length > best.href.length)) best = k;
+  }
+  return best;
+}
+
 function SideLink({
-  item, index, active, current, onRefresh, register,
+  item, index, sub, expandable, open, active, current, onRefresh, register,
 }: {
   item: NavItem;
   index: number;
+  sub?: boolean;
+  expandable?: boolean;
+  open?: boolean;
   active: boolean;
   /** 目前就在這一頁（再點一次＝重新整理） */
   current: boolean;
@@ -309,17 +347,59 @@ function SideLink({
           onRefresh();
         }
       }}
+      aria-expanded={expandable ? !!open : undefined}
       className={cn(
-        "relative flex items-center gap-3.5 px-3 h-12 rounded-[12px] text-[15px] focus-ring",
+        "relative flex items-center rounded-[12px] focus-ring",
+        sub ? "gap-3 pl-[50px] pr-3 h-10 text-[14px]" : "gap-3.5 px-3 h-12 text-[15px]",
         // 按下去縮一下，放開彈回來
         "transition-transform duration-200 ease-[cubic-bezier(0.3,0.7,0.4,1.4)] active:scale-[0.97] active:duration-75",
-        active ? "text-foreground font-bold" : "text-subtle-foreground hover:text-foreground",
+        active ? (sub ? "text-foreground font-semibold" : "text-foreground font-bold") : "text-subtle-foreground hover:text-foreground",
       )}
     >
-      <Icon size={22} strokeWidth={active ? 2.5 : 1.8} className={active ? "text-foreground" : "text-muted-foreground"} aria-hidden="true" />
+      {sub ? null : <Icon size={22} strokeWidth={active ? 2.5 : 1.8} className={active ? "text-foreground" : "text-muted-foreground"} aria-hidden="true" />}
       <span className="flex-1 truncate">{item.label}</span>
       {item.hint ? <span className="text-[11px] font-normal text-warn">{item.hint}</span> : null}
+      {expandable ? <ChevronDown size={14} strokeWidth={2} className={cn("text-muted-foreground transition-transform duration-200", open ? "rotate-0" : "-rotate-90")} aria-hidden="true" /> : null}
     </Link>
+  );
+}
+
+/**
+ * 未開通的功能：滑鼠移上去（或用鍵盤選到）會跳出小視窗介紹這個功能能做什麼。
+ * 側邊欄會捲動、會裁掉超出的內容，所以小視窗用 fixed 定位，貼在項目右邊。
+ */
+function LockedItem({ label, note }: { label: string; note: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const show = () => {
+    const r = ref.current?.getBoundingClientRect();
+    if (r && note) setPos({ top: Math.min(r.top - 6, window.innerHeight - 180), left: r.right + 12 });
+  };
+  const hide = () => setPos(null);
+  return (
+    <span
+      ref={ref}
+      tabIndex={note ? 0 : undefined}
+      onMouseEnter={show}
+      onMouseLeave={hide}
+      onFocus={show}
+      onBlur={hide}
+      className="flex items-center gap-2.5 px-2.5 h-8 rounded-[10px] text-[13px] text-muted-foreground hover:bg-hover hover:text-subtle-foreground cursor-default focus-ring state-transition"
+    >
+      <Lock size={14} strokeWidth={1.8} aria-hidden="true" />
+      <span className="flex-1 truncate">{label}</span>
+      {pos ? (
+        <span
+          role="tooltip"
+          className="fixed z-50 w-[280px] p-4 rounded-[14px] border border-border bg-surface shadow-[0_12px_32px_-12px_rgba(0,0,0,0.35)] text-left"
+          style={{ top: pos.top, left: pos.left }}
+        >
+          <span className="flex items-center gap-1.5 text-[14px] font-semibold text-foreground">{label}</span>
+          <span className="block mt-1.5 text-[13px] leading-relaxed text-subtle-foreground whitespace-normal">{note}</span>
+          <span className="block mt-3 text-[12px] text-muted-foreground">想開通的話，請聯絡我們。</span>
+        </span>
+      ) : null}
+    </span>
   );
 }
 

@@ -18,6 +18,7 @@ export default async function TenantLayout({ children, params }: { children: Rea
       locked={locked}
       secondary={manage}
       mobileTabs={mobileTabs}
+      canSwitch={ctx.user.isPlatformStaff}
       footerNote={ctx.user.email}
     >
       {children}

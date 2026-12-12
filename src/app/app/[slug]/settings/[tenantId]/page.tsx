@@ -15,12 +15,19 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
   if (!ctx.permissions.has("settings.manage")) {
     return (<><div className="px-5 md:px-0"><PageHeader title="商家設定" /></div><Panel><EmptyState title="沒有權限" body="只有商家老闆可以修改商家設定。" /></Panel></>);
   }
+  const hasCrm = ctx.activeModules.has("crm") && ctx.permissions.has("module.crm");
+  const isMigration = migrationTenantSlug() === ctx.tenant.slug;
+  const btn = "inline-flex items-center h-10 px-4 rounded-[12px] border border-border bg-surface text-[14px] font-semibold hover:bg-hover";
   return (
     <>
       <div className="px-5 md:px-0"><PageHeader eyebrow={`商家編號 ${ctx.tenant.id}`} title="商家設定" /></div>
       <SettingsForm slug={slug} tenant={ctx.tenant} />
-      {migrationTenantSlug() === ctx.tenant.slug ? (
-        <div className="px-5 md:px-0"><Link href={`/app/${slug}/migrate`} className="inline-flex items-center h-10 px-4 rounded-[12px] border border-border bg-surface text-[14px] font-semibold hover:bg-hover">均祐企業搬遷</Link></div>
+      {/* 其他設定：銷售階段（客戶頁不再放按鈕，改從這裡進）、均祐企業搬遷 */}
+      {hasCrm || isMigration ? (
+        <div className="px-5 md:px-0 flex flex-wrap gap-2">
+          {hasCrm ? <Link href={`/app/${slug}/crm/stages`} className={btn}>銷售階段設定</Link> : null}
+          {isMigration ? <Link href={`/app/${slug}/migrate`} className={btn}>均祐企業搬遷</Link> : null}
+        </div>
       ) : null}
     </>
   );
