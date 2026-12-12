@@ -165,12 +165,7 @@ export function Shell({
           {locked && locked.length > 0 ? (
             <div className="flex flex-col gap-0.5">
               <span className="label-caps px-3 pb-1">未開通</span>
-              {locked.map((l) => (
-                <span key={l.label} className="flex items-center gap-2.5 px-2.5 h-8 text-[13px] text-muted-foreground">
-                  <Lock size={14} strokeWidth={1.8} aria-hidden="true" />
-                  <span className="flex-1 truncate">{l.label}</span>
-                </span>
-              ))}
+              {locked.map((l) => <LockedItem key={l.label} label={l.label} note={l.note} />)}
             </div>
           ) : null}
         </div>
@@ -180,7 +175,7 @@ export function Shell({
           <span className="flex items-center gap-2.5 min-w-0 flex-1" title={footerNote ? `登入帳號：${footerNote}` : undefined}>
             <WorkspaceMark name={workspace} logoUrl={logoUrl} color={primaryColor} size={32} />
             <span className="flex flex-col min-w-0">
-              <span className="text-[14px] font-semibold truncate leading-tight">{workspace}</span>
+              <span className="text-[14px] font-semibold leading-tight break-words line-clamp-2" title={workspace}>{workspace}</span>
               <span className="text-[12px] text-muted-foreground truncate leading-tight mt-0.5">{roleLabel}</span>
             </span>
           </span>
@@ -373,6 +368,45 @@ function SideLink({
       {item.hint ? <span className="text-[11px] font-normal text-warn">{item.hint}</span> : null}
       {expandable ? <ChevronDown size={14} strokeWidth={2} className={cn("text-muted-foreground transition-transform duration-200", open ? "rotate-0" : "-rotate-90")} aria-hidden="true" /> : null}
     </Link>
+  );
+}
+
+/**
+ * 未開通的功能：滑鼠移上去（或用鍵盤選到）會跳出小視窗介紹這個功能能做什麼。
+ * 側邊欄會捲動、會裁掉超出的內容，所以小視窗用 fixed 定位，貼在項目右邊。
+ */
+function LockedItem({ label, note }: { label: string; note: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const show = () => {
+    const r = ref.current?.getBoundingClientRect();
+    if (r && note) setPos({ top: Math.min(r.top - 6, window.innerHeight - 180), left: r.right + 12 });
+  };
+  const hide = () => setPos(null);
+  return (
+    <span
+      ref={ref}
+      tabIndex={note ? 0 : undefined}
+      onMouseEnter={show}
+      onMouseLeave={hide}
+      onFocus={show}
+      onBlur={hide}
+      className="flex items-center gap-2.5 px-2.5 h-8 rounded-[10px] text-[13px] text-muted-foreground hover:bg-hover hover:text-subtle-foreground cursor-default focus-ring state-transition"
+    >
+      <Lock size={14} strokeWidth={1.8} aria-hidden="true" />
+      <span className="flex-1 truncate">{label}</span>
+      {pos ? (
+        <span
+          role="tooltip"
+          className="fixed z-50 w-[280px] p-4 rounded-[14px] border border-border bg-surface shadow-[0_12px_32px_-12px_rgba(0,0,0,0.35)] text-left"
+          style={{ top: pos.top, left: pos.left }}
+        >
+          <span className="flex items-center gap-1.5 text-[14px] font-semibold text-foreground">{label}</span>
+          <span className="block mt-1.5 text-[13px] leading-relaxed text-subtle-foreground whitespace-normal">{note}</span>
+          <span className="block mt-3 text-[12px] text-muted-foreground">想開通的話，請聯絡我們。</span>
+        </span>
+      ) : null}
+    </span>
   );
 }
 

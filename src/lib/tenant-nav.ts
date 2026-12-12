@@ -2,6 +2,17 @@ import type { NavItem } from "@/components/shell";
 import type { TenantContext } from "@/lib/tenant";
 import { todayTaipei } from "@/components/ui/misc";
 
+/** 只給我們自己用的功能（放在總平台），商家選單裡永遠不顯示，連「未開通」也不列 */
+const PLATFORM_ONLY = new Set(["knowledge"]);
+
+/**
+ * 「未開通」功能滑鼠移上去時的介紹：讓商家知道開通後能幫他什麼。
+ * 這裡沒寫的，就用功能目錄裡的簡短說明。
+ */
+const LOCKED_PITCH: Record<string, string> = {
+  booking: "讓顧客 24 小時隨時預約、選擇服務及指定人員，自動完成預約與提醒，系統依照班表自動安排，讓你忙碌時也能持續接單。",
+};
+
 /** 依「商家授權 × 角色權限」組出選單。伺服器端仍會再檢查一次，選單只是體驗。 */
 export function buildTenantNav(ctx: TenantContext) {
   const base = `/app/${ctx.tenant.slug}`;
@@ -13,7 +24,9 @@ export function buildTenantNav(ctx: TenantContext) {
   });
   const isOwnerish = ctx.permissions.has("settings.manage");
   const locked = isOwnerish
-    ? ctx.modules.filter((m) => !usable.includes(m) && !expired.includes(m) && m.dev_status !== "retired").map((m) => ({ label: m.name, note: "未開通" }))
+    ? ctx.modules
+        .filter((m) => !usable.includes(m) && !expired.includes(m) && m.dev_status !== "retired" && !PLATFORM_ONLY.has(m.key))
+        .map((m) => ({ label: m.name, note: LOCKED_PITCH[m.key] ?? m.description ?? "" }))
     : [];
 
   const home: NavItem = { href: base, label: "今日總覽", icon: "home", exact: true };
