@@ -6,6 +6,7 @@ import { Input, Select } from "@/components/ui/field";
 import { ActionForm, L, Textarea } from "@/components/ui/action-form";
 import { cn } from "@/lib/cn";
 import { createCustomer, setTaskStatus } from "./actions";
+import { dueLabel } from "../order/labels";
 
 export default async function CrmPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ q?: string; stage?: string; archived?: string }> }) {
   const { slug } = await params;
@@ -43,6 +44,37 @@ export default async function CrmPage({ params, searchParams }: { params: Promis
     supabase.from("follow_up_tasks").select("id, title, due_on, channel, customer_id, customers!follow_up_tasks_tenant_id_customer_id_fkey(name)")
       .eq("tenant_id", ctx.tenant.id).eq("status", "open").lte("due_on", today).order("due_on").limit(30),
   ]);
+  // 每位客戶的案件狀態：最新一個進行中的案件 → 準備期／已開始營運；都結案 → 已結案；沒案件但有報價 → 報價中；都沒有才顯示銷售階段
+  const ids = (customers ?? []).map((c) => c.id);
+  const [{ data: custOrders }, { data: custQuotes }] = ids.length ? await Promise.all([
+    supabase.from("orders").select("id, customer_id, status, due_on, signed_on, created_at, delivered_at, day_mode, holidays, prep_r7_on, prep_r3_on, started_on")
+      .eq("tenant_id", ctx.tenant.id).in("customer_id", ids).order("created_at", { ascending: false }).limit(1000),
+    supabase.from("quotes").select("customer_id, status, created_at").eq("tenant_id", ctx.tenant.id).in("customer_id", ids)
+      .in("status", ["draft", "sent"]).order("created_at", { ascending: false }).limit(1000),
+  ]) : [{ data: [] }, { data: [] }];
+  type O = NonNullable<typeof custOrders>[number];
+  const latestOpen = new Map<string, O>();
+  const hasClosed = new Set<string>();
+  for (const o of custOrders ?? []) {
+    if (!o.customer_id) continue;
+    if (o.status === "cancelled" || o.delivered_at) { hasClosed.add(o.customer_id); continue; }
+    if (!latestOpen.has(o.customer_id)) latestOpen.set(o.customer_id, o);
+  }
+  const latestQuote = new Map<string, string>();
+  for (const qt of custQuotes ?? []) if (qt.customer_id && !latestQuote.has(qt.customer_id)) latestQuote.set(qt.customer_id, qt.created_at);
+  const leftDays = new Map<string, number | null>();
+  await Promise.all([...latestOpen.values()].filter((o) => o.due_on && !o.started_on).map(async (o) => {
+    const { data } = await supabase.rpc("prep_days_left", { p_due: o.due_on, p_mode: o.day_mode, p_holidays: o.holidays ?? [] });
+    leftDays.set(o.id, data as number | null);
+  }));
+  const caseStatus = (customerId: string): { text: string; tone: "ok" | "warn" | "danger" | "muted" | "ink" } | null => {
+    const o = latestOpen.get(customerId);
+    if (o) { const d = dueLabel(leftDays.get(o.id), o.due_on, o, today); return { text: d.text, tone: d.tone }; }
+    if (hasClosed.has(customerId)) return { text: "已結案", tone: "muted" };
+    const qAt = latestQuote.get(customerId);
+    if (qAt) return { text: `報價中（${formatDate(new Date(new Date(qAt).getTime() + 8 * 3600_000).toISOString().slice(0, 10))}）`, tone: "ink" };
+    return null;
+  };
   const counts = new Map<string, number>();
   for (const c of allActive ?? []) counts.set(c.stage_id ?? "", (counts.get(c.stage_id ?? "") ?? 0) + 1);
   const stageName = new Map((stages ?? []).map((s) => [s.id, s.name]));
@@ -129,7 +161,11 @@ export default async function CrmPage({ params, searchParams }: { params: Promis
                       <span className="font-medium">{c.name}{c.company ? <span className="text-muted-foreground font-normal">・{c.company}</span> : null}</span>
                       <span className="text-[13px] text-muted-foreground">{[c.phone, c.source].filter(Boolean).join("・") || "—"}</span>
                     </span>
-                    <span>{c.stage_id ? <Status kind="ink">{stageName.get(c.stage_id) ?? "—"}</Status> : <Status kind="muted">未設定階段</Status>}</span>
+                    <span>{(() => {
+                      const cs = caseStatus(c.id);
+                      if (cs) return <Status kind={cs.tone}>{cs.text}</Status>;
+                      return c.stage_id ? <Status kind="ink">{stageName.get(c.stage_id) ?? "—"}</Status> : <Status kind="muted">未設定階段</Status>;
+                    })()}</span>
                   </Link>
                 </li>
               ))}
