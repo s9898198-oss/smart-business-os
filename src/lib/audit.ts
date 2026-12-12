@@ -38,6 +38,9 @@ export async function writeAudit(e: AuditEntry) {
 
 export const ACTION_LABELS: Record<string, string> = {
   "tenant.create": "新增商家",
+  "integration.connect": "連結第三方帳號",
+  "integration.disconnect": "中斷第三方帳號",
+  "integration.settings": "修改串接設定",
   "tenant.update": "修改商家資料",
   "tenant.status": "變更商家狀態",
   "entitlement.update": "修改功能授權",
