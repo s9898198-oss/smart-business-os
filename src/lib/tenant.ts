@@ -14,6 +14,7 @@ export type TenantContext = {
     slug: string;
     name: string;
     status: string;
+    isPlatform: boolean; // 我們公司（tenant 0）
     industryKey: string;
     industryName: string;
     contactPhone: string | null;
@@ -32,6 +33,7 @@ export const PERMISSION_LABELS: Record<string, string> = {
   "settings.manage": "商家設定管理",
   "staff.manage": "員工與權限管理",
   "audit.read": "查看操作紀錄",
+  "revenue.manage": "合作夥伴與分潤設定",
 };
 
 /** 產業顯示名稱：選「其他」時顯示商家自訂的產業名稱。 */
@@ -57,7 +59,7 @@ export const getTenantContext = cache(async (slug: string): Promise<TenantContex
   // RLS：只查得到自己有成員身分的商家
   const { data: t } = await supabase
     .from("tenants")
-    .select("id, slug, name, status, industry_key, industry_custom, contact_phone, contact_email, industry_templates(name), tenant_branding(primary_color, logo_path)")
+    .select("id, slug, name, status, is_platform, industry_key, industry_custom, contact_phone, contact_email, industry_templates(name), tenant_branding(primary_color, logo_path)")
     .eq("slug", slug)
     .maybeSingle();
   if (!t) return null;
@@ -82,6 +84,7 @@ export const getTenantContext = cache(async (slug: string): Promise<TenantContex
       slug: t.slug,
       name: t.name,
       status: t.status,
+      isPlatform: !!t.is_platform,
       industryKey: t.industry_key,
       industryName: industryLabel(t.industry_key, t.industry_custom, ind?.name),
       contactPhone: t.contact_phone,

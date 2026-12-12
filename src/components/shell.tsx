@@ -6,7 +6,7 @@ import { motion } from "motion/react";
 import { cn } from "@/lib/cn";
 import {
   CalendarDays, Calculator, ChevronsUpDown, ClipboardList, Home, LayoutGrid, Lock, LogOut, Menu, MessageCircle,
-  MessagesSquare, Megaphone, Plus, ScrollText, Settings, ShieldCheck, Store, Users, Wallet, type LucideIcon,
+  MessagesSquare, Megaphone, Plus, ScrollText, Settings, ShieldCheck, Store, Users, Wallet, Tag as TagIcon, type LucideIcon,
 } from "lucide-react";
 import { useFluidHover, useRegisterFluidHoverItem } from "@/components/smoothui/hooks/use-fluid-hover";
 import { FluidHoverHighlight } from "@/components/smoothui/fluid-hover-highlight";
@@ -14,7 +14,7 @@ import { UserAvatar } from "@/components/ui/identity";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 const ICONS: Record<string, LucideIcon> = {
-  home: Home, booking: CalendarDays, quote: Calculator, order: ClipboardList, line_confirm: Wallet, social: Megaphone,
+  home: Home, booking: CalendarDays, quote: Calculator, order: ClipboardList, line_confirm: Wallet, social: Megaphone, catalog: TagIcon,
   ai_chat: MessagesSquare, staff: Users, settings: Settings, audit: ScrollText, test: ShieldCheck, more: Menu,
   tenants: Store, grid: LayoutGrid, chat: MessageCircle, add: Plus,
 };

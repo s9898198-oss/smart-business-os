@@ -55,4 +55,11 @@ export const ACTION_LABELS: Record<string, string> = {
   "auth.passkey_login": "Face ID 登入",
   "auth.passkey_added": "新增 Face ID 裝置",
   "auth.passkey_removed": "移除 Face ID 裝置",
+  "catalog.product": "修改商品",
+  "catalog.price": "修改價格方案",
+  "catalog.bundle": "修改組合內容",
+  "catalog.promotion": "修改優惠",
+  "catalog.modules": "修改成交後開通功能",
+  "partner.update": "修改合作夥伴",
+  "revenue_share.update": "修改分潤規則",
 };
