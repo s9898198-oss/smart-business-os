@@ -8,6 +8,7 @@ import {
   type Billing, type Promotion,
 } from "@/lib/pricing";
 import { catalogGate } from "../data";
+import { formatDeliverables, type DeliverableSpec } from "@/lib/deliverables";
 import {
   removeBundleItem, saveBundleItem, savePlan, savePromotion, saveProductModules, saveShareRule, setPlanStatus, setPromotionStatus, updateProduct,
 } from "../actions";
@@ -23,7 +24,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
   }
   const { ctx } = gate;
   const supabase = await createClient();
-  const { data: product } = await supabase.from("products").select("id, name, description, kind, status, requires_modules").eq("tenant_id", ctx.tenant.id).eq("id", id).maybeSingle();
+  const { data: product } = await supabase.from("products").select("id, name, description, kind, status, requires_modules, deliverables").eq("tenant_id", ctx.tenant.id).eq("id", id).maybeSingle();
   if (!product) notFound();
 
   const canRevenue = ctx.permissions.has("revenue.manage");
@@ -73,7 +74,8 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
           <ActionForm action={updateProduct} hidden={{ slug, id }} submit="儲存">
             <L label="商品名稱"><Input name="name" required maxLength={80} defaultValue={product.name} /></L>
             <L label="內容說明" hint="客人會在報價單上看到"><Textarea name="description" maxLength={1000} defaultValue={product.description} /></L>
-            <L label="狀態" className="md:w-48" hint="封存後不能再加入新報價，舊報價與訂單不受影響">
+            <L label="交付內容" hint="成交後自動變成案件的交付進度，例：短影音 30、圖文 30"><Input name="deliverables" maxLength={300} defaultValue={formatDeliverables(product.deliverables as DeliverableSpec[])} placeholder="短影音 30、圖文 30" /></L>
+            <L label="狀態" className="md:w-48" hint="封存後不能再加入新報價，舊報價與案件不受影響">
               <Select name="status" defaultValue={product.status}><option value="active">販售中</option><option value="archived">封存</option></Select>
             </L>
             {ctx.tenant.isPlatform ? (

@@ -6,6 +6,7 @@ import { authorizeTenantAction, type TenantContext } from "@/lib/tenant";
 import { createClient } from "@/lib/supabase/server";
 import { writeAudit } from "@/lib/audit";
 import { parseMoney, parsePercent, formatMoney } from "@/lib/pricing";
+import { parseDeliverables } from "@/lib/deliverables";
 
 /**
  * 商品與價格的伺服器動作。
@@ -78,14 +79,16 @@ export async function updateProduct(_: CatalogResult, form: FormData): Promise<C
   const p = productSchema.extend({ status: z.enum(["active", "archived"]) })
     .safeParse({ name: str(form, "name"), description: str(form, "description"), status: str(form, "status") || "active" });
   if (!p.success) return { ok: false, message: p.error.issues[0].message };
+  const deliverables = parseDeliverables(str(form, "deliverables"));
+  if (deliverables === null) return { ok: false, message: "交付內容格式：「短影音 30、圖文 30」" };
   const requires = form.getAll("requires").map(String).filter((k) => r.ctx.modules.some((m) => m.key === k));
   const supabase = await createClient();
-  const { data: before } = await supabase.from("products").select("name, description, status, requires_modules").eq("id", id).maybeSingle();
-  const after = { ...p.data, requires_modules: requires };
+  const { data: before } = await supabase.from("products").select("name, description, status, requires_modules, deliverables").eq("id", id).maybeSingle();
+  const after = { ...p.data, requires_modules: requires, deliverables };
   const { data, error } = await supabase.from("products").update(after).eq("id", id).eq("tenant_id", r.ctx.tenant.id).select("id");
   if (error || !data?.length) return { ok: false, message: "資料庫拒絕這次修改" };
   await audit(r.ctx, "catalog.product", "product", id, `修改商品「${p.data.name}」${p.data.status === "archived" ? "（已封存）" : ""}`, before, after);
-  return done(slug, p.data.status === "archived" ? "已封存。舊報價與訂單不受影響。" : "已儲存");
+  return done(slug, p.data.status === "archived" ? "已封存。舊報價與案件不受影響。" : "已儲存");
 }
 
 // ---------------------------------------------------------------------

@@ -68,4 +68,12 @@ export const ACTION_LABELS: Record<string, string> = {
   "crm.task": "修改追蹤任務",
   "crm.note": "新增客戶備註",
   "crm.stages": "修改銷售階段",
+  "quote.update": "修改報價",
+  "quote.convert": "報價成交轉案件",
+  "order.create": "新增案件",
+  "order.update": "修改案件",
+  "order.cancel": "取消案件",
+  "payment.create": "登記收款",
+  "payment.confirm": "確認收款",
+  "cost.update": "記錄成本",
 };
