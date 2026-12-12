@@ -4,9 +4,9 @@ import { addKnowledge, saveKnowledge } from "./actions";
 import { ORIGIN_LABEL, VERIFY_LABEL } from "./labels";
 
 /** 新增或修改知識的表單（同一張） */
-export function KnowledgeForm({ slug, k }: { slug: string; k?: { id: string; title: string; content: string; applies_when: string; rationale: string; outcome: string; tags: string[]; origin: string; verification: string; owner_only: boolean } }) {
+export function KnowledgeForm({ k }: { k?: { id: string; title: string; content: string; applies_when: string; rationale: string; outcome: string; tags: string[]; origin: string; verification: string; owner_only: boolean } }) {
   return (
-    <ActionForm action={k ? saveKnowledge : addKnowledge} hidden={k ? { slug, id: k.id } : { slug }} submit={k ? "儲存修改" : "新增"} kind="primary" resetOnSuccess={!k}>
+    <ActionForm action={k ? saveKnowledge : addKnowledge} hidden={k ? { id: k.id } : {}} submit={k ? "儲存修改" : "新增"} kind="primary" resetOnSuccess={!k}>
       <div className="grid gap-3 md:grid-cols-2">
         <L label="標題" className="md:col-span-2"><Input name="title" required maxLength={200} defaultValue={k?.title} placeholder="例：報價一律報未稅價" /></L>
         <L label="內容" className="md:col-span-2"><Textarea name="content" required maxLength={8000} rows={6} defaultValue={k?.content} /></L>
@@ -16,7 +16,7 @@ export function KnowledgeForm({ slug, k }: { slug: string; k?: { id: string; tit
         <L label="後來結果" hint="不知道就空白" className="md:col-span-2"><Textarea name="outcome" maxLength={2000} rows={2} defaultValue={k?.outcome} /></L>
         <L label="來源"><Select name="origin" defaultValue={k?.origin ?? "user_decision"}>{Object.entries(ORIGIN_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select></L>
         <L label="驗證程度"><Select name="verification" defaultValue={k?.verification ?? "unverified"}>{Object.entries(VERIFY_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select></L>
-        <label className="flex items-center gap-2 text-[14px]"><input type="checkbox" name="ownerOnly" defaultChecked={k?.owner_only} className="size-4" />只有老闆看得到</label>
+        <label className="flex items-center gap-2 text-[14px]"><input type="checkbox" name="ownerOnly" defaultChecked={k?.owner_only} className="size-4" />機密（只有平台負責人看得到）</label>
         {k ? <L label="為什麼改（會記在歷史版本）"><Input name="reason" maxLength={300} /></L>
           : <label className="flex items-center gap-2 text-[14px]"><input type="checkbox" name="active" className="size-4" />直接生效（不勾＝先放待確認）</label>}
       </div>

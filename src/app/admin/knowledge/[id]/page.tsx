@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { moduleGate } from "@/lib/module-gate";
+import { requirePlatformAdmin } from "@/lib/session";
 import { EmptyState, PageHeader, Panel, Section, Status, Tag, formatDateTime } from "@/components/ui/misc";
 import { ActionForm } from "@/components/ui/action-form";
 import { setKnowledgeStatus } from "../actions";
@@ -10,20 +10,21 @@ import { ORIGIN_LABEL, STATUS_LABEL, VERIFY_LABEL } from "../labels";
 
 type Source = { type?: string; ref?: string; date?: string; excerpt?: string };
 
-export default async function KnowledgeItemPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
-  const { slug, id } = await params;
-  const gate = await moduleGate(slug, "knowledge");
-  const base = `/app/${slug}/knowledge`;
-  if (!gate.ok) return (<><div className="px-5 md:px-0"><PageHeader eyebrow={gate.ctx.tenant.name} title="知識庫" /></div><Panel><EmptyState title={gate.title} body={gate.body} /></Panel></>);
-  const { ctx } = gate;
-  const manage = ctx.permissions.has("knowledge.manage");
+export const metadata = { title: "企業知識庫" };
+
+export default async function KnowledgeItemPage({ params }: { params: Promise<{ id: string }> }) {
+  await requirePlatformAdmin();
+  const { id } = await params;
+  const base = "/admin/knowledge";
   const supabase = await createClient();
-  const { data: k } = await supabase.from("knowledge_items")
+  const { data: isOwner } = await supabase.rpc("is_platform_owner");
+  const manage = isOwner === true;
+  const { data: k } = await supabase.from("platform_knowledge_items")
     .select("id, code, title, content, applies_when, rationale, outcome, origin, status, verification, owner_only, tags, sources, confidence, version, legacy_ref, approved_at, created_at, updated_at")
-    .eq("tenant_id", ctx.tenant.id).eq("id", id).maybeSingle();
+    .eq("id", id).maybeSingle();
   if (!k) notFound();
   const { data: versions } = manage
-    ? await supabase.from("knowledge_versions").select("version, snapshot, change_reason, created_at").eq("item_id", id).order("version", { ascending: false })
+    ? await supabase.from("platform_knowledge_versions").select("version, snapshot, change_reason, created_at").eq("item_id", id).order("version", { ascending: false })
     : { data: [] };
   const sources = (k.sources ?? []) as Source[];
   const block = (label: string, text: string) => text ? (
@@ -33,7 +34,7 @@ export default async function KnowledgeItemPage({ params }: { params: Promise<{ 
   return (
     <>
       <div className="px-5 md:px-0">
-        <PageHeader eyebrow={<Link href={base} className="hover:underline underline-offset-4">知識庫</Link>} title={k.title}
+        <PageHeader eyebrow={<Link href={base} className="hover:underline underline-offset-4">企業知識庫</Link>} title={k.title}
           description={`${k.code ? `${k.code}・` : ""}${ORIGIN_LABEL[k.origin]}・第 ${k.version} 版・更新於 ${formatDateTime(k.updated_at)}${k.legacy_ref ? "・從均祐企業搬過來" : ""}`} />
       </div>
 
@@ -59,14 +60,14 @@ export default async function KnowledgeItemPage({ params }: { params: Promise<{ 
             <span className="flex flex-wrap items-center gap-2">
               <Status kind={k.status === "active" ? "ok" : k.status === "draft" ? "warn" : "muted"}>{STATUS_LABEL[k.status]}</Status>
               <Status kind={k.verification === "verified" ? "ok" : "muted"}>{VERIFY_LABEL[k.verification]}</Status>
-              {k.owner_only ? <Status kind="warn">只有老闆看得到</Status> : <Status kind="muted">全公司看得到</Status>}
+              {k.owner_only ? <Status kind="warn">機密：只有平台負責人看得到</Status> : <Status kind="muted">平台管理員都看得到</Status>}
             </span>
             {k.approved_at ? <span className="text-[13px] text-muted-foreground">確認生效：{formatDateTime(k.approved_at)}</span> : null}
             {manage ? (
               <div className="flex flex-wrap gap-2">
-                {k.status !== "active" ? <ActionForm action={setKnowledgeStatus} hidden={{ slug, id, status: "active" }} submit="確認生效" kind="primary" inline /> : null}
-                {k.status === "active" ? <ActionForm action={setKnowledgeStatus} hidden={{ slug, id, status: "retired" }} submit="停用" inline /> : null}
-                {k.status === "retired" ? <ActionForm action={setKnowledgeStatus} hidden={{ slug, id, status: "draft" }} submit="改回待確認" inline /> : null}
+                {k.status !== "active" ? <ActionForm action={setKnowledgeStatus} hidden={{ id, status: "active" }} submit="確認生效" kind="primary" inline /> : null}
+                {k.status === "active" ? <ActionForm action={setKnowledgeStatus} hidden={{ id, status: "retired" }} submit="停用" inline /> : null}
+                {k.status === "retired" ? <ActionForm action={setKnowledgeStatus} hidden={{ id, status: "draft" }} submit="改回待確認" inline /> : null}
               </div>
             ) : null}
             {manage ? <p className="m-0 text-[13px] text-muted-foreground">停用不會刪除，隨時可以再確認生效。</p> : null}
@@ -80,7 +81,7 @@ export default async function KnowledgeItemPage({ params }: { params: Promise<{ 
             <Panel className="px-5 md:px-6 py-4">
               <details>
                 <summary className="cursor-pointer font-semibold text-[14px]">修改這條知識（舊內容會自動留一版）</summary>
-                <div className="mt-4"><KnowledgeForm slug={slug} k={{ ...k, tags: k.tags as string[] }} /></div>
+                <div className="mt-4"><KnowledgeForm k={{ ...k, tags: k.tags as string[] }} /></div>
               </details>
             </Panel>
           </Section>

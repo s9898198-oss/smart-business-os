@@ -2,9 +2,9 @@ import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 /**
- * 均祐企業的知識 → BOS 知識庫（scripts/migrate/export_knowledge.py 匯出的檔案）。
+ * 均祐企業的知識 → BOS 總平台「企業知識庫」（scripts/migrate/export_knowledge.py 匯出的檔案）。平台層資料，沒有商家之分。
  *   * 均祐企業的編號記在 legacy_ref：已經匯過的不動（在 BOS 改過的也不會被蓋掉）
- *   * 狀態、驗證程度、只有老闆看得到、標籤、來源、建立與確認時間照搬
+ *   * 狀態、驗證程度、機密（只有平台負責人看得到）、標籤、來源、建立與確認時間照搬
  *   * 歷史版本：均祐企業的版本紀錄有兩種：剛建立時存一份「目前內容」，之後每次更正前存一份「改之前的內容」。
  *     跟目前內容一樣的那份不算歷史；其他都是舊版。均祐企業改內容時沒把條目版本號往上加，所以目前版本號要重算
  */
@@ -42,9 +42,9 @@ export type KnowledgeResult = {
 const must =<T,>(r: { data: T | null; error: { message: string } | null }): T => { if (r.error) throw new Error(r.error.message); return r.data as T; };
 const when = (s: string | null) => (s && !Number.isNaN(Date.parse(s)) ? new Date(s).toISOString() : null);
 
-export async function importKnowledge(admin: SupabaseClient, tenantId: string, userId: string, file: KnowledgeFile, dryRun: boolean): Promise<KnowledgeResult> {
+export async function importKnowledge(admin: SupabaseClient, userId: string, file: KnowledgeFile, dryRun: boolean): Promise<KnowledgeResult> {
   const out: KnowledgeResult = { added: 0, existed: 0, versions: 0, bos: null };
-  const have = new Set((must(await admin.from("knowledge_items").select("legacy_ref").eq("tenant_id", tenantId).neq("legacy_ref", "")) as { legacy_ref: string }[]).map((r) => r.legacy_ref));
+  const have = new Set((must(await admin.from("platform_knowledge_items").select("legacy_ref").neq("legacy_ref", "")) as { legacy_ref: string }[]).map((r) => r.legacy_ref));
   for (const k of file.items) {
     if (have.has(k.ref)) { out.existed++; continue; }
     const { current, history } = legacyHistory(k);
@@ -52,21 +52,25 @@ export async function importKnowledge(admin: SupabaseClient, tenantId: string, u
     out.versions += history.length;
     if (dryRun) continue;
     const created = when(k.created_at) ?? new Date().toISOString();
-    const row = must(await admin.from("knowledge_items").insert({
-      tenant_id: tenantId, code: k.code, title: k.title, content: k.content, applies_when: k.applies_when, rationale: k.rationale, outcome: k.outcome,
+    const row = must(await admin.from("platform_knowledge_items").insert({
+      code: k.code, title: k.title, content: k.content, applies_when: k.applies_when, rationale: k.rationale, outcome: k.outcome,
       origin: k.origin, status: k.status, verification: k.verification, owner_only: k.owner_only, tags: [...new Set(k.tags)], sources: k.sources,
       confidence: k.confidence, version: current, legacy_ref: k.ref, created_by: userId, updated_by: userId,
       approved_at: k.status === "active" ? (when(k.approved_at) ?? created) : when(k.approved_at), created_at: created, updated_at: when(k.updated_at) ?? created,
     }).select("id").single()) as { id: string };
-    if (history.length) must(await admin.from("knowledge_versions").insert(history.map((v) => ({
-      tenant_id: tenantId, item_id: row.id, version: v.version, snapshot: v.snapshot, change_reason: v.change_reason || "均祐企業的舊版本", changed_by: null, created_at: when(v.at) ?? created,
+    if (history.length) must(await admin.from("platform_knowledge_versions").insert(history.map((v) => ({
+      item_id: row.id, version: v.version, snapshot: v.snapshot, change_reason: v.change_reason || "均祐企業的舊版本", changed_by: null, created_at: when(v.at) ?? created,
     }))).select("id"));
   }
   if (!dryRun) {
-    const rows = must(await admin.from("knowledge_items").select("id, status, owner_only, tags").eq("tenant_id", tenantId).neq("legacy_ref", "")) as { id: string; status: string; owner_only: boolean; tags: string[] }[];
+    // 對帳只算這個檔案裡的知識（平台層沒有商家之分，不能把別的來源算進來）
+    type Row = { id: string; status: string; owner_only: boolean; tags: string[] };
+    const refs = file.items.map((k) => k.ref);
+    const rows: Row[] = [];
+    for (let i = 0; i < refs.length; i += 200) rows.push(...(must(await admin.from("platform_knowledge_items").select("id, status, owner_only, tags").in("legacy_ref", refs.slice(i, i + 200))) as Row[]));
     const ids = rows.map((r) => r.id);
     let versions = 0;
-    for (let i = 0; i < ids.length; i += 200) versions += (await admin.from("knowledge_versions").select("id", { count: "exact", head: true }).in("item_id", ids.slice(i, i + 200))).count ?? 0;
+    for (let i = 0; i < ids.length; i += 200) versions += (await admin.from("platform_knowledge_versions").select("id", { count: "exact", head: true }).in("item_id", ids.slice(i, i + 200))).count ?? 0;
     out.bos = {
       items: rows.length, active: rows.filter((r) => r.status === "active").length, draft: rows.filter((r) => r.status === "draft").length,
       retired: rows.filter((r) => r.status === "retired").length, ownerOnly: rows.filter((r) => r.owner_only).length,

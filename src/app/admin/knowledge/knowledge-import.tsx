@@ -1,12 +1,14 @@
 "use client";
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { legacyHistory, type KnowledgeResult } from "@/lib/legacy/knowledge";
 import { runKnowledgeImport } from "./actions";
 
 type FileInfo = { data: unknown; counts: Record<string, number>; history: number };
 
-/** 知識庫：選檔 → 預覽（不寫入）→ 確認匯入 → 對帳（條數、狀態、只有老闆、標籤、歷史版本） */
-export function KnowledgeImport({ slug }: { slug: string }) {
+/** 企業知識庫：選檔 → 預覽（不寫入）→ 確認匯入 → 對帳（條數、狀態、機密、標籤、歷史版本） */
+export function KnowledgeImport() {
+  const router = useRouter();
   const [file, setFile] = useState<FileInfo | null>(null);
   const [res, setRes] = useState<{ r: KnowledgeResult; done: boolean } | null>(null);
   const [msg, setMsg] = useState<{ text: string; error?: boolean } | null>(null);
@@ -19,25 +21,26 @@ export function KnowledgeImport({ slug }: { slug: string }) {
       if (data?.kind !== "junyo-knowledge") { setMsg({ text: "這不是均祐企業匯出的知識檔", error: true }); return; }
       const items = (Array.isArray(data.items) ? data.items : []) as { version: number; title: string; content: string; versions?: { version: number; snapshot: Record<string, unknown> }[] }[];
       setFile({ data, counts: data.counts ?? {}, history: items.reduce((a, i) => a + legacyHistory({ version: i.version, title: String(i.title ?? ""), content: String(i.content ?? ""), versions: i.versions ?? [] }).history.length, 0) });
-      const r = await runKnowledgeImport(slug, data, true);
+      const r = await runKnowledgeImport(data, true);
       if (!r.ok || !r.result) setMsg({ text: r.message ?? "預覽失敗", error: true }); else setRes({ r: r.result, done: false });
     } catch { setMsg({ text: "讀不出檔案內容", error: true }); } finally { setBusy(false); }
   }
   async function apply() {
     if (!file) return;
     setBusy(true); setMsg({ text: "匯入中…" });
-    const r = await runKnowledgeImport(slug, file.data, false);
+    const r = await runKnowledgeImport(file.data, false);
     setBusy(false);
     if (!r.ok || !r.result) { setMsg({ text: r.message ?? "匯入失敗", error: true }); return; }
     setRes({ r: r.result, done: true });
     setMsg(null);
+    router.refresh();   // 上方「已搬幾條」、列表跟著更新
   }
 
   const r = res?.r;
   const c = file?.counts ?? {};
   const rows: [string, number, number | undefined][] = r?.bos ? [
     ["知識條數", c.items ?? 0, r.bos.items], ["生效中", c.active ?? 0, r.bos.active], ["待確認", c.draft ?? 0, r.bos.draft], ["已停用", c.retired ?? 0, r.bos.retired],
-    ["只有老闆看得到", c.owner_only ?? 0, r.bos.ownerOnly], ["標籤", c.tags ?? 0, r.bos.tags], ["歷史版本", file?.history ?? 0, r.bos.versions],
+    ["機密", c.owner_only ?? 0, r.bos.ownerOnly], ["標籤", c.tags ?? 0, r.bos.tags], ["歷史版本", file?.history ?? 0, r.bos.versions],
   ] : [];
   const same = rows.every(([, a, b]) => a === b);
   return (
