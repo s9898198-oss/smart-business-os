@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { moduleGate } from "@/lib/module-gate";
-import { EmptyState, PageHeader, Panel, Section, Status, formatDate, todayTaipei } from "@/components/ui/misc";
+import { EmptyState, PageHeader, Panel, Section, StatStrip, Status, formatDate, todayTaipei } from "@/components/ui/misc";
 import { Input, Select } from "@/components/ui/field";
 import { ActionForm, L } from "@/components/ui/action-form";
 import { formatMoney } from "@/lib/pricing";
@@ -9,7 +9,7 @@ import { cn } from "@/lib/cn";
 import { createManualOrder, createQuote } from "./actions";
 import { DAY_MODE, ORDER_STATUS, QUOTE_STATUS, dueLabel, type Deliverable } from "./labels";
 import { loadCaseSocial } from "@/lib/social/case-posts";
-import { MonthlyNumbers, type Pnl } from "./monthly-numbers";
+import { casesByMonth, taipeiDay } from "@/lib/finance/month-detail";
 
 export default async function OrderPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ tab?: string; month?: string }> }) {
   const { slug } = await params;
@@ -22,15 +22,16 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   const tab = sp.tab === "quotes" ? "quotes" : sp.tab === "closed" ? "closed" : "cases";
   const canMoney = ctx.permissions.has("revenue.manage");
   const today = todayTaipei();
-  const month = /^\d{4}-\d{2}$/.test(sp.month ?? "") ? sp.month! : today.slice(0, 7);
+  const thisMonth = today.slice(0, 7);
+  // 業主 12/13：這頁不放經營數字（今日總覽有），改成「每月案件」，點某個月只看那個月簽的案件
+  const pick = /^\d{4}-(0[1-9]|1[0-2])$/.test(sp.month ?? "") ? sp.month! : null;
   const supabase = await createClient();
 
-  const [{ data: orders }, { data: quotes }, { data: customers }, pnl] = await Promise.all([
-    supabase.from("orders").select("id, code, title, status, total, paid_total, due_on, signed_on, service_end_on, delivered_at, day_mode, holidays, prep_r7_on, prep_r3_on, started_on, customer_id, customers!orders_tenant_id_customer_id_fkey(name), order_deliverables(label, target_qty, scheduled_qty, done_qty)")
+  const [{ data: orders }, { data: quotes }, { data: customers }] = await Promise.all([
+    supabase.from("orders").select("id, code, title, status, total, paid_total, due_on, signed_on, created_at, service_end_on, delivered_at, day_mode, holidays, prep_r7_on, prep_r3_on, started_on, customer_id, customers!orders_tenant_id_customer_id_fkey(name), order_deliverables(label, target_qty, scheduled_qty, done_qty)")
       .eq("tenant_id", ctx.tenant.id).order("due_on", { ascending: true, nullsFirst: false }).limit(300),
     supabase.from("quotes").select("id, code, title, status, total, created_at, customers!quotes_tenant_id_customer_id_fkey(name)").eq("tenant_id", ctx.tenant.id).order("created_at", { ascending: false }).limit(100),
     supabase.from("customers").select("id, name").eq("tenant_id", ctx.tenant.id).eq("status", "active").order("name").limit(500),
-    canMoney ? supabase.rpc("monthly_pnl", { p_tenant: ctx.tenant.id, p_month: `${month}-01` }) : Promise.resolve({ data: null }),
   ]);
   const open = (orders ?? []).filter((o) => o.status !== "cancelled" && !o.delivered_at);
   const closed = (orders ?? []).filter((o) => o.status === "cancelled" || o.delivered_at);
@@ -40,16 +41,19 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
     left.set(o.id, data as number | null);
   }));
   // 社群發布狀況（綁了社群帳號的案件才有；沒有社群權限時讀不到，自然不顯示）
-  const listed = tab === "quotes" ? [] : tab === "closed" ? closed : open;
+  const signedMonth = (o: { signed_on: string | null; created_at: string }) => (o.signed_on ?? taipeiDay(o.created_at)).slice(0, 7);
+  // 最近 6 個月放成一排格子；更早、有案件的月份放在下面一行小字
+  const allMonths = casesByMonth(orders ?? [], thisMonth, 36);
+  const months = allMonths.slice(0, 6), older = allMonths.slice(6).filter((m) => m.count > 0);
+  const picked = pick ? (orders ?? []).filter((o) => o.status !== "cancelled" && signedMonth(o) === pick).sort((a, b) => (a.signed_on ?? "").localeCompare(b.signed_on ?? "")) : [];
+  const monthName = (m: string) => (m.slice(0, 4) === thisMonth.slice(0, 4) ? `${Number(m.slice(5))} 月` : `${m.slice(0, 4)} 年 ${Number(m.slice(5))} 月`);
+  const listed = pick ? picked : tab === "quotes" ? [] : tab === "closed" ? closed : open;
   const social = await loadCaseSocial(supabase, ctx.tenant.id, listed.map((o) => ({ id: o.id, service_end_on: o.service_end_on, due_on: o.due_on, deliverables: (o.order_deliverables ?? []) as Deliverable[] })));
   const stages = open.map((o) => dueLabel(left.get(o.id), o.due_on, o, today).stage);
   const count = (k: string) => stages.filter((x) => x === k).length;
   const overdue = count("overdue"), dueToday = count("today"), r3 = count("r3"), r7 = count("r7");
-  const p = (pnl.data as Pnl[] | null)?.[0];
-  const prevMonth = (() => { const d = new Date(`${month}-01T00:00:00+08:00`); d.setMonth(d.getMonth() - 1); return d.toISOString().slice(0, 7); })();
-  const nextMonth = (() => { const d = new Date(`${month}-15T00:00:00+08:00`); d.setMonth(d.getMonth() + 1); return d.toISOString().slice(0, 7); })();
   const tabLink = (key: string, label: string, n: number) => (
-    <Link href={`${base}?tab=${key}${sp.month ? `&month=${month}` : ""}`} className={cn("inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border text-[13px]", tab === key ? "bg-foreground text-on-foreground border-foreground" : "bg-surface border-border hover:bg-hover")}>
+    <Link href={`${base}?tab=${key}`} className={cn("inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border text-[13px]", !pick && tab === key ? "bg-foreground text-on-foreground border-foreground" : "bg-surface border-border hover:bg-hover")}>
       {label}<span className="tabular-nums opacity-70">{n}</span>
     </Link>
   );
@@ -57,11 +61,17 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   return (
     <>
       {header}
-      {canMoney && p ? (
-        <Section title={`${Number(month.slice(5))} 月經營數字`} aside={<span className="flex gap-3"><Link href={`${base}/expenses?month=${month}`} className="underline underline-offset-4">公司費用</Link><Link href={`${base}/shares?month=${month}`} className="underline underline-offset-4">分潤報表</Link><Link href={`${base}?month=${prevMonth}&tab=${tab}`} className="underline underline-offset-4">上個月</Link>{month < today.slice(0, 7) ? <Link href={`${base}?month=${nextMonth}&tab=${tab}`} className="underline underline-offset-4">下個月</Link> : null}</span>}>
-          <MonthlyNumbers p={p} />
-        </Section>
-      ) : null}
+      <Section title="每月案件" aside={canMoney ? <span className="flex gap-3"><Link href={`${base}/expenses`} className="underline underline-offset-4">公司費用</Link><Link href={`${base}/shares`} className="underline underline-offset-4">分潤報表</Link></span> : "依簽約日"}>
+        <StatStrip stats={months.map((m) => ({
+          label: monthName(m.month), value: `${m.count} 件`, note: m.count ? `簽約 ${formatMoney(m.total)}` : "沒有新簽",
+          href: pick === m.month ? base : `${base}?month=${m.month}`, active: pick === m.month,
+        }))} />
+        {older.length ? (
+          <p className="m-0 px-5 md:px-0 text-[13px] text-muted-foreground">更早：{older.map((m, i) => (
+            <span key={m.month}>{i ? "・" : ""}<Link href={`${base}?month=${m.month}`} className={cn("underline underline-offset-4", pick === m.month && "text-foreground font-medium")}>{monthName(m.month)}（{m.count} 件）</Link></span>
+          ))}</p>
+        ) : null}
+      </Section>
       {overdue || dueToday || r3 || r7 ? (
         <div className="px-5 md:px-0 flex flex-wrap gap-3 text-[14px]">
           {overdue ? <Status kind="danger">{overdue} 件準備期逾期</Status> : null}
@@ -77,13 +87,24 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
         {tabLink("closed", "已結案／取消", closed.length)}
       </div>
 
-      {tab !== "quotes" ? (
+      {pick ? (
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-5 md:px-0">
+          <h2 className="m-0 text-[14px] font-semibold">{monthName(pick)}簽約的案件・{picked.length} 件{picked.length ? `・合計 ${formatMoney(picked.reduce((a, o) => a + Number(o.total), 0))}` : ""}</h2>
+          <span className="flex gap-3 text-[12px] text-muted-foreground">
+            {canMoney ? <Link href={`${base}/numbers?month=${pick}`} className="underline underline-offset-4">看 {monthName(pick)}經營數字</Link> : null}
+            <Link href={base} className="underline underline-offset-4">回到全部案件</Link>
+          </span>
+        </div>
+      ) : null}
+
+      {pick || tab !== "quotes" ? (
         <Panel>
-          {(tab === "cases" ? open : closed).length === 0 ? (
-            <EmptyState title={tab === "cases" ? "目前沒有進行中的案件" : "還沒有結案的案件"} body="報價成交後會自動出現在這裡，也可以從下方直接新增案件。" />
+          {listed.length === 0 ? (
+            pick ? <EmptyState title={`${monthName(pick)}沒有新簽的案件`} body="這裡看的是簽約日；取消的案件不算。" />
+              : <EmptyState title={tab === "cases" ? "目前沒有進行中的案件" : "還沒有結案的案件"} body="報價成交後會自動出現在這裡，也可以從下方直接新增案件。" />
           ) : (
             <ul className="m-0 p-0 list-none">
-              {(tab === "cases" ? open : closed).map((o) => {
+              {listed.map((o) => {
                 const c = (Array.isArray(o.customers) ? o.customers[0] : o.customers) as { name: string } | null;
                 const st = ORDER_STATUS[o.status];
                 const due = dueLabel(left.get(o.id), o.due_on, o, today);
