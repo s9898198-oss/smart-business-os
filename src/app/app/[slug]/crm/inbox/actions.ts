@@ -4,7 +4,7 @@ import { authorizeTenantAction, type TenantContext } from "@/lib/tenant";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { writeAudit } from "@/lib/audit";
-import { inboxConfig, syncMeta } from "@/lib/inbox/sync";
+import { META_PLATFORMS, inboxConfig, syncMeta, type MetaPlatform } from "@/lib/inbox/sync";
 import { saveThreads } from "@/lib/inbox/store";
 import { legacyBatch, legacySummary, toInboxThreads } from "@/lib/inbox/legacy";
 import type { FormResult } from "@/components/ui/action-form";
@@ -27,9 +27,31 @@ export async function syncInboxNow(_: FormResult, form: FormData): Promise<FormR
   const cfg = inboxConfig();
   if (!cfg.tenantSlug || cfg.tenantSlug !== r.ctx.tenant.slug) return { ok: false, message: "這家商家沒有設定粉專訊息讀取（伺服器設定 INBOX_SYNC_TENANT_SLUG）" };
   const res = await syncMeta(createAdminClient(), r.ctx.tenant.id);
+  if (res.skipped) return { ok: false, message: "FB、IG 都暫停同步了，先在上面打開要同步的平台" };
   await audit(r.ctx, "inbox.sync", `同步粉專訊息（只讀）${res.ok ? res.message : res.error}`);
   refresh(slug);
   return res.ok ? { ok: true, message: res.message ?? "完成" } : { ok: false, message: res.error ?? res.message ?? "同步失敗" };
+}
+
+/** FB、IG 各自的同步開關（老闆）：關掉就不再讀那個平台，已讀進來的對話全部保留 */
+export async function setMetaSync(_: FormResult, form: FormData): Promise<FormResult> {
+  const slug = str(form, "slug");
+  const provider = str(form, "provider") as MetaPlatform;
+  if (!META_PLATFORMS.includes(provider)) return { ok: false, message: "沒有這個平台" };
+  const on = str(form, "on") === "1";
+  const r = await authorizeTenantAction(slug, { module: "crm", permission: "settings.manage" }, "inbox.provider");
+  if (!r.ok) return { ok: false, message: r.message };
+  const supabase = await createClient();
+  const t = r.ctx.tenant.id;
+  const { data: have } = await supabase.from("social_provider_settings").select("provider").eq("tenant_id", t).eq("provider", provider).maybeSingle();
+  const { data, error } = have
+    ? await supabase.from("social_provider_settings").update({ sync_enabled: on, updated_by: r.ctx.user.id }).eq("tenant_id", t).eq("provider", provider).select("provider")
+    : await supabase.from("social_provider_settings").insert({ tenant_id: t, provider, sync_enabled: on, updated_by: r.ctx.user.id }).select("provider");
+  if (error || !data?.length) return { ok: false, message: "資料庫拒絕這次修改" };
+  const label = provider === "facebook" ? "FB 粉專私訊" : "IG 私訊";
+  await audit(r.ctx, "inbox.provider", `${label} ${on ? "開啟同步" : "暫停同步（對話保留）"}`);
+  refresh(slug);
+  return { ok: true, message: on ? `${label} 已開啟同步` : `${label} 已暫停同步，對話都保留` };
 }
 
 async function authImport(slug: string) {

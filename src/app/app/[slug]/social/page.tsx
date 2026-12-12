@@ -7,8 +7,8 @@ import { EmptyState, Notice, PageHeader, Panel, Section, StatStrip, Status, form
 import { Select } from "@/components/ui/field";
 import { ActionForm } from "@/components/ui/action-form";
 import { caseAlert, postTarget, taipeiDay } from "@/lib/social/alerts";
-import { isStale, socialConfig, syncProvider, type Provider } from "@/lib/social/sync";
-import { linkAccount, syncNow } from "./actions";
+import { PROVIDERS, socialConfig, syncEnabled } from "@/lib/social/sync";
+import { linkAccount, setProviderSync, syncNow } from "./actions";
 
 const PROVIDER: Record<string, string> = { postforme: "Post for Me", buffer: "Buffer" };
 const POST_STATUS: Record<string, { label: string; tone: "ok" | "warn" | "danger" | "muted" | "ink" }> = {
@@ -28,23 +28,24 @@ export default async function SocialPage({ params }: { params: Promise<{ slug: s
   const cfg = socialConfig();
   const configured = cfg.tenantSlug === ctx.tenant.slug && (cfg.keys.postforme || cfg.keys.buffer);
 
-  // 開頁面時，距離上次同步超過 10 分鐘就在背景更新（不擋畫面，跟均祐企業一樣）
-  if (configured) {
-    after(async () => {
-      const admin = createAdminClient();
-      for (const p of ["postforme", "buffer"] as Provider[]) {
-        if (cfg.keys[p] && (await isStale(admin, ctx.tenant.id, p, 10))) await syncProvider(admin, ctx.tenant.id, p, "auto");
-      }
-    });
+  const supabase = await createClient();
+  const { data: settings } = await supabase.from("social_provider_settings").select("provider, sync_enabled, updated_at").eq("tenant_id", ctx.tenant.id);
+  const isOn = (p: string) => !!settings?.find((x) => x.provider === p)?.sync_enabled;
+  const canSwitch = ctx.permissions.has("settings.manage");
+
+  // 開頁面時，打開同步的平台距離上次超過 10 分鐘就在背景更新（不擋畫面，跟均祐企業一樣）；關掉的平台不打 API
+  if (configured && PROVIDERS.some(isOn)) {
+    after(async () => { await syncEnabled(createAdminClient(), ctx.tenant.id, "auto", { staleMinutes: 10 }); });
   }
 
-  const supabase = await createClient();
   const today = todayTaipei();
-  const [{ data: accounts }, { data: posts }, { data: runs }, { data: orders }] = await Promise.all([
+  const lastOkRun = (p: string) => supabase.from("social_sync_runs").select("provider, started_at, finished_at").eq("tenant_id", ctx.tenant.id).eq("provider", p).eq("ok", true).order("started_at", { ascending: false }).limit(1).maybeSingle();
+  const [{ data: accounts }, { data: posts }, { data: runs }, { data: orders }, ...okRuns] = await Promise.all([
     supabase.from("social_accounts").select("id, provider, platform, username, status, order_id, missing_since, last_synced_at").eq("tenant_id", ctx.tenant.id).order("provider").order("username"),
     supabase.from("social_posts").select("id, provider, caption, scheduled_at, status, missing_since, social_post_targets(account_id, result, error, platform_url)").eq("tenant_id", ctx.tenant.id).order("scheduled_at", { ascending: true }).limit(3000),
     supabase.from("social_sync_runs").select("provider, started_at, finished_at, ok, error, accounts, posts").eq("tenant_id", ctx.tenant.id).order("started_at", { ascending: false }).limit(20),
     supabase.from("orders").select("id, title, code, due_on, service_end_on, status, delivered_at, customers!orders_tenant_id_customer_id_fkey(name), order_deliverables(label, target_qty)").eq("tenant_id", ctx.tenant.id).neq("status", "cancelled").order("signed_on", { ascending: false }).limit(300),
+    ...PROVIDERS.map(lastOkRun),
   ]);
   const accs = (accounts ?? []) as Acc[];
   const ps = (posts ?? []) as Post[];
@@ -76,23 +77,36 @@ export default async function SocialPage({ params }: { params: Promise<{ slug: s
       {header}
       {!configured ? <div className="px-5 md:px-0"><Notice kind="info">這家商家還沒接上社群排程讀取。需要在伺服器設定 SOCIAL_SYNC_TENANT_SLUG、POSTFORME_API_KEY、BUFFER_API_KEY（只有平台管理員能設定，金鑰不會出現在畫面上）。</Notice></div> : null}
 
-      <Section title="同步狀態" aside="每次打開這頁，超過 10 分鐘會自動更新">
-        <Panel className="px-5 md:px-6 py-4">
-          <ul className="m-0 p-0 list-none grid gap-2 text-[14px]">
-            {(["postforme", "buffer"] as const).map((p) => {
+      <Section title="同步狀態" aside="打開同步的平台，每次打開這頁超過 10 分鐘會自動更新">
+        <Panel>
+          <ul className="m-0 p-0 list-none text-[14px]">
+            {PROVIDERS.map((p) => {
               const r = latest(p);
+              const lastOk = okRuns.map((x) => x.data).find((x) => x?.provider === p);
+              const on = isOn(p);
               return (
-                <li key={p} className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium">{PROVIDER[p]}</span>
-                  {!r ? <Status kind="muted">{cfg.keys[p] ? "還沒同步過" : "未設定金鑰"}</Status>
-                    : r.ok ? <span className="text-muted-foreground">最新同步 {formatDateTime(r.finished_at ?? r.started_at)}・{r.accounts} 個帳號、{r.posts} 篇</span>
-                    : <Status kind="danger">{formatDateTime(r.started_at)} 同步失敗：{r.error}</Status>}
+                <li key={p} className="grid gap-2 px-5 md:px-6 py-3.5 border-b border-border md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
+                  <span className="flex flex-col gap-0.5 min-w-0">
+                    <span className="flex flex-wrap items-center gap-2"><span className="font-medium">{PROVIDER[p]}</span>
+                      {on ? <Status kind="ok">同步中</Status> : <Status kind="muted">已暫停同步</Status>}{on && !cfg.keys[p] ? <Status kind="warn">伺服器未設定金鑰</Status> : null}</span>
+                    <span className="text-[13px] text-muted-foreground">
+                      {!on ? `不會連到 ${PROVIDER[p]}，已經讀進來的帳號和貼文都保留${lastOk ? `（資料停在 ${formatDateTime(lastOk.finished_at ?? lastOk.started_at)}）` : ""}`
+                        : !r ? "還沒同步過"
+                        : r.ok ? `最新同步 ${formatDateTime(r.finished_at ?? r.started_at)}・${r.accounts} 個帳號、${r.posts} 篇`
+                        : null}
+                    </span>
+                    {on && r && !r.ok ? <span className="text-[13px] text-danger">{formatDateTime(r.started_at)} 同步失敗：{r.error}{lastOk ? `。畫面上是 ${formatDateTime(lastOk.finished_at ?? lastOk.started_at)} 的資料` : ""}</span> : null}
+                  </span>
+                  {canSwitch ? (
+                    <ActionForm action={setProviderSync} hidden={{ slug, provider: p, on: on ? "0" : "1" }} submit={on ? "暫停同步" : "開啟同步"} inline />
+                  ) : null}
                 </li>
               );
             })}
           </ul>
-          {configured ? <div className="mt-3"><ActionForm action={syncNow} hidden={{ slug }} submit="立即同步（只讀）" /></div> : null}
+          {configured && PROVIDERS.some(isOn) ? <div className="px-5 md:px-6 py-3.5"><ActionForm action={syncNow} hidden={{ slug }} submit="立即同步（只讀）" /></div> : null}
         </Panel>
+        {canSwitch ? <p className="m-0 mt-2 px-5 md:px-0 text-[13px] text-muted-foreground">每個平台分開同步，一個出錯不會影響其他平台。暫停不會刪除任何資料，隨時可以再打開。</p> : null}
       </Section>
 
       <StatStrip stats={[

@@ -44,14 +44,15 @@ export type CaseResult = {
 export type ImportResult = {
   cases: CaseResult[]; created: number; existed: number; duplicates: number; newCustomers: number;
   items: { added: number; existed: number; noCase: number }; links: { linked: number; already: number; notSynced: number };
+  payments: number;   // 補記的全額收款筆數
 };
 
 const todayTaipei = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(new Date());
 const must = <T,>(r: { data: T | null; error: { message: string } | null }): T => { if (r.error) throw new Error(r.error.message); return r.data as T; };
 
 /** dryRun＝只預覽，不寫入任何東西 */
-export async function importCases(admin: SupabaseClient, tenantId: string, userId: string, file: CasesFile, dryRun: boolean): Promise<ImportResult> {
-  const out: ImportResult = { cases: [], created: 0, existed: 0, duplicates: 0, newCustomers: 0, items: { added: 0, existed: 0, noCase: 0 }, links: { linked: 0, already: 0, notSynced: 0 } };
+export async function importCases(admin: SupabaseClient, tenantId: string, userId: string, file: CasesFile, dryRun: boolean, opts: { recordPayments?: boolean } = {}): Promise<ImportResult> {
+  const out: ImportResult = { cases: [], created: 0, existed: 0, duplicates: 0, newCustomers: 0, items: { added: 0, existed: 0, noCase: 0 }, links: { linked: 0, already: 0, notSynced: 0 }, payments: 0 };
   const today = todayTaipei();
   const existing = must(await admin.from("orders").select("id, legacy_ref, due_on, prep_r7_on, prep_r3_on, service_end_on").eq("tenant_id", tenantId).in("legacy_ref", file.cases.map((c) => c.ref))) as { id: string; legacy_ref: string; due_on: string | null; prep_r7_on: string | null; prep_r3_on: string | null; service_end_on: string | null }[];
   const byRef = new Map(existing.map((o) => [o.legacy_ref, o]));
@@ -128,6 +129,24 @@ export async function importCases(admin: SupabaseClient, tenantId: string, userI
     }
     if (!dryRun) must(await admin.from("social_accounts").update({ order_id: orderId }).eq("id", acc.id).select("id"));
     out.links.linked++;
+  }
+  // 均祐企業的規則：收了款才建案件（舊系統沒有收款明細）。勾選時，替還沒有任何收款紀錄的案件補一筆全額、已確認的收款，日期＝簽約日
+  if (opts.recordPayments) {
+    for (const c of file.cases) {
+      if (!c.amount_minor) continue;
+      const orderId = orderOf.get(c.ref);
+      if (!orderId) { if (dryRun && out.cases.some((x) => x.ref === c.ref && x.action === "create")) out.payments++; continue; }
+      const { count } = await admin.from("payments").select("id", { count: "exact", head: true }).eq("order_id", orderId);
+      if (count) continue;
+      out.payments++;
+      if (dryRun) continue;
+      const at = `${c.signed}T12:00:00+08:00`;
+      const pay = must(await admin.from("payments").insert({ tenant_id: tenantId, order_id: orderId, kind: "full", method: "other", amount: c.amount_minor, paid_on: c.signed,
+        note: "從均祐企業搬過來：均祐企業的規則是收了款才建案件", recorded_by: userId }).select("id").single()) as { id: string };
+      must(await admin.from("payments").update({ status: "confirmed" }).eq("id", pay.id).select("id"));
+      must(await admin.from("payments").update({ confirmed_at: at, confirmed_by: userId }).eq("id", pay.id).select("id"));
+      must(await admin.from("orders").update({ paid_at: at }).eq("id", orderId).select("id"));
+    }
   }
   return out;
 }

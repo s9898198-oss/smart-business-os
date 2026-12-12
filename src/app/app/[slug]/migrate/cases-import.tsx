@@ -14,6 +14,7 @@ export function CasesImport({ slug }: { slug: string }) {
   const [done, setDone] = useState<ImportResult | null>(null);
   const [msg, setMsg] = useState<{ text: string; error?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pay, setPay] = useState(true);
 
   async function pick(f: File) {
     setPreview(null); setDone(null); setMsg(null); setBusy(true);
@@ -21,25 +22,29 @@ export function CasesImport({ slug }: { slug: string }) {
       const data = JSON.parse(await f.text());
       if (data?.kind !== "junyo-cases") { setMsg({ text: "這不是均祐企業匯出的案件檔", error: true }); return; }
       setFile({ name: f.name, data, counts: data.counts ?? {} });
-      const r = await runCasesImport(slug, data, true);
+      const r = await runCasesImport(slug, data, true, pay);
       if (!r.ok || !r.result) setMsg({ text: r.message ?? "預覽失敗", error: true }); else setPreview(r.result);
     } catch { setMsg({ text: "讀不出檔案內容", error: true }); } finally { setBusy(false); }
   }
   async function apply() {
     if (!file) return;
     setBusy(true); setMsg({ text: "匯入中…" });
-    const r = await runCasesImport(slug, file.data, false);
+    const r = await runCasesImport(slug, file.data, false, pay);
     setBusy(false);
     if (!r.ok || !r.result) { setMsg({ text: r.message ?? "匯入失敗", error: true }); return; }
     setDone(r.result); setPreview(null);
-    setMsg({ text: `完成：新增 ${r.result.created} 個案件、${r.result.newCustomers} 位客戶、${r.result.items.added} 筆交付紀錄；社群帳號對應 ${r.result.links.linked} 個。再匯一次不會重複。` });
+    setMsg({ text: `完成：新增 ${r.result.created} 個案件、${r.result.newCustomers} 位客戶、${r.result.items.added} 筆交付紀錄；社群帳號對應 ${r.result.links.linked} 個${r.result.payments ? `；補記收款 ${r.result.payments} 筆` : ""}。再匯一次不會重複。` });
   }
 
   const shown = done ?? preview;
   const diffs = shown ? shown.cases.filter((c) => c.diffs.length) : [];
   return (
     <div className="flex flex-col gap-3 text-[14px]">
-      <label className={`self-start inline-flex items-center h-10 px-4 rounded-[12px] border border-border bg-surface font-semibold ${busy ? "opacity-50" : "cursor-pointer hover:bg-hover"}`}>
+      <label className="flex items-start gap-2 text-[13px]">
+        <input type="checkbox" className="size-4 mt-0.5 shrink-0" checked={pay} disabled={busy || !!done} onChange={(e) => { setPay(e.target.checked); setPreview(null); }} />
+        <span>補記收款（建議勾）：均祐企業的規則是「收了款才建案件」，所以舊系統沒有收款明細。勾選時，替還沒有收款紀錄的案件補一筆全額、已確認的收款，日期用簽約日，案件才不會顯示「未收款」。改了這個要重新選檔預覽。</span>
+      </label>
+      <label className={`self-start inline-flex items-center h-10 px-4 rounded-[12px] border border-border bg-surface text-foreground font-semibold ${busy ? "opacity-50" : "cursor-pointer hover:bg-hover"}`}>
         {busy ? "處理中…" : "選擇案件匯出檔（.json），先預覽"}
         <input type="file" accept=".json,application/json" disabled={busy} className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) void pick(f); e.target.value = ""; }} />
       </label>
@@ -67,6 +72,7 @@ export function CasesImport({ slug }: { slug: string }) {
           </div>
           <p className="m-0 text-[13px]">
             交付紀錄：{done ? "新增" : "會新增"} {shown.items.added} 筆{shown.items.existed ? `、已存在 ${shown.items.existed} 筆` : ""}{shown.items.noCase ? `、找不到案件 ${shown.items.noCase} 筆` : ""}。
+            {shown.payments ? `收款：${done ? "補記" : "會補記"} ${shown.payments} 筆全額收款。` : ""}
             社群帳號：{done ? "對應" : "會對應"} {shown.links.linked} 個{shown.links.already ? `、已經選過 ${shown.links.already} 個（不動）` : ""}{shown.links.notSynced ? `、${shown.links.notSynced} 個還沒同步進來（先到社群行銷按同步，再匯一次）` : ""}。
           </p>
           {done ? (diffs.length ? <p className="m-0 text-[13px] text-danger">有 {diffs.length} 個案件的日期和均祐企業不一樣：{diffs.map((d) => `${d.brand}（${d.diffs.join("；")}）`).join("、")}</p> : <p className="m-0 text-[13px] text-ok">每個案件的準備到期、剩 7／3 天提醒、服務到哪天，都和均祐企業一致。</p>) : null}
