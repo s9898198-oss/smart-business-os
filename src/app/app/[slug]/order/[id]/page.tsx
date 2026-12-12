@@ -9,6 +9,8 @@ import { describePlan, formatMoney, moneyInputValue, type Billing } from "@/lib/
 import { allocateShared } from "@/lib/finance/allocate";
 import { addCost, addDeliveryItem, addPayment, cancelOrder, saveDeliverable, setBuyer, setDelivered, setDeliveryItem, setPaymentStatus, updateOrder, voidCost } from "../actions";
 import { DAY_MODE, ORDER_STATUS, PAYMENT_KIND, PAYMENT_METHOD, PAYMENT_STATUS, dueLabel } from "../labels";
+import { loadCaseSocial } from "@/lib/social/case-posts";
+import { PostRow } from "../../social/post-row";
 
 const DELIVERY_KIND_LABEL: Record<string, string> = { video: "短影音", post: "圖文", other: "其他" };
 
@@ -35,6 +37,13 @@ export default async function CasePage({ params }: { params: Promise<{ slug: str
     supabase.from("social_accounts").select("id, username, platform, provider").eq("order_id", id).order("username"),
     supabase.from("work_batches").select("id, brand, account, made_at").eq("tenant_id", ctx.tenant.id).eq("order_id", id).order("made_at", { ascending: false, nullsFirst: false }),
   ]);
+  // 社群發布狀況：這個案件綁定帳號的貼文（社群排程同步回來的，只讀）
+  const social = (await loadCaseSocial(supabase, ctx.tenant.id, [{ id, service_end_on: o.service_end_on, due_on: o.due_on, deliverables: deliverables ?? [] }])).get(id) ?? null;
+  const canSocial = ctx.activeModules.has("social") && ctx.permissions.has("module.social");
+  const { data: lastSync } = social
+    ? await supabase.from("social_sync_runs").select("finished_at, started_at").eq("tenant_id", ctx.tenant.id).eq("ok", true).order("started_at", { ascending: false }).limit(1).maybeSingle()
+    : { data: null };
+  const socialName = new Map((social?.accounts ?? []).map((a) => [a.id, a.username || "（未命名）"]));
   const c = (Array.isArray(o.customers) ? o.customers[0] : o.customers) as { name: string } | null;
   const st = ORDER_STATUS[o.status];
   const today = todayTaipei();
@@ -146,6 +155,47 @@ export default async function CasePage({ params }: { params: Promise<{ slug: str
           </div>
         </Panel>
       </Section>
+
+      {social ? (
+        <Section title="社群發布" aside={lastSync ? `跟社群排程同步・最新 ${formatDateTime((lastSync.finished_at ?? lastSync.started_at) as string)}` : "跟社群排程同步"}>
+          <Panel>
+            <div className="px-5 md:px-6 py-4 grid gap-2 border-b border-border">
+              <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <Status kind="ok">已發布 {social.alert.published}</Status>
+                <Status kind="ink">服務期內已排 {social.alert.planned}{social.target ? `／${social.target}` : ""}</Status>
+                {social.upcoming.length ? <Status kind="muted">待發 {social.upcoming.length}</Status> : null}
+                {social.alert.beyond ? <Status kind="danger">{social.alert.beyond} 篇排到服務期之後</Status> : null}
+                {social.alert.shortfall ? <Status kind="danger">還差 {social.alert.shortfall} 篇</Status> : null}
+                {social.alert.failed ? <Status kind="danger">{social.alert.failed} 篇發布失敗</Status> : null}
+              </span>
+              <span className="text-[13px] text-muted-foreground">
+                帳號：{social.accounts.map((a) => a.username || "（未命名）").join("、")}
+                {social.next?.scheduled_at ? `・下一篇 ${formatDateTime(social.next.scheduled_at)}` : "・目前沒有排定要發的貼文"}
+                {social.alert.lastAt ? `・最後一篇排到 ${formatDate(social.alert.lastAt)}` : ""}
+                {o.service_end_on ? `・服務到 ${formatDate(o.service_end_on)}` : "・案件還沒填服務月數"}
+              </span>
+            </div>
+            {!social.posts.length ? <EmptyState title="這些帳號還沒有貼文" body="在 Post for Me 或 Buffer 排好貼文，下次同步就會出現在這裡。" /> : null}
+            {social.upcoming.length ? (
+              <>
+                <h3 className="m-0 px-5 md:px-6 pt-4 pb-1 text-[13px] font-semibold text-muted-foreground">接下來要發{social.upcoming.length > 10 ? `（先列 10 篇，共 ${social.upcoming.length} 篇）` : ""}</h3>
+                <ul className="m-0 p-0 list-none border-b border-border">{social.upcoming.slice(0, 10).map((p) => <PostRow key={p.id} p={p} targets={p.targets} accName={socialName} serviceEnd={o.service_end_on} />)}</ul>
+              </>
+            ) : null}
+            {social.past.length ? (
+              <>
+                <h3 className="m-0 px-5 md:px-6 pt-4 pb-1 text-[13px] font-semibold text-muted-foreground">已發布與之前的{social.past.length > 20 ? `（最新 20 篇，共 ${social.past.length} 篇）` : ""}</h3>
+                <ul className="m-0 p-0 list-none">{social.past.slice(0, 20).map((p) => <PostRow key={p.id} p={p} targets={p.targets} accName={socialName} serviceEnd={o.service_end_on} />)}</ul>
+              </>
+            ) : null}
+          </Panel>
+          <p className="m-0 mt-2 px-5 md:px-0 text-[13px] text-muted-foreground">這裡只讀，不會建立或重排貼文。要重排請到 Post for Me 或 Buffer 原本的地方操作。<Link href={`/app/${slug}/social`} className="underline underline-offset-4">到社群排程</Link></p>
+        </Section>
+      ) : canSocial ? (
+        <Section title="社群發布">
+          <Panel><EmptyState title="這個案件還沒綁社群帳號" body="到「社群行銷 → 帳號」把這個客戶的帳號選到這個案件，這裡就會顯示每篇貼文的發布狀況。" /></Panel>
+        </Section>
+      ) : null}
 
       <Section title="交付紀錄" aside="用其他方式交給客戶的，逐件記下來（例：LINE 傳短影音）">
         <Panel>
