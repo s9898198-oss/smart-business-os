@@ -7,6 +7,7 @@ import { NavIcon } from "@/components/shell";
 import { cn } from "@/lib/cn";
 import { createClient } from "@/lib/supabase/server";
 import { MonthlyNumbers, type Pnl } from "./order/monthly-numbers";
+import { shiftMonth } from "@/lib/finance/month-detail";
 
 /** 台北日期字串加天數（YYYY-MM-DD） */
 function addDays(ymd: string, days: number) {
@@ -33,6 +34,7 @@ export default async function TenantHome({ params }: { params: Promise<{ slug: s
 
   // 本月經營數字（業主 12/13：要出現在今日總覽）：有開「報價與案件」、而且有看營收權限的人才看得到
   const month = today.slice(0, 7);
+  const prevMonth = shiftMonth(month, -1);
   const canMoney = ctx.activeModules.has("order") && ctx.permissions.has("module.order") && ctx.permissions.has("revenue.manage");
   const pnl = canMoney ? ((await (await createClient()).rpc("monthly_pnl", { p_tenant: ctx.tenant.id, p_month: `${month}-01` })).data as Pnl[] | null)?.[0] ?? null : null;
 
@@ -41,8 +43,9 @@ export default async function TenantHome({ params }: { params: Promise<{ slug: s
       <div className="px-5 md:px-0"><PageHeader eyebrow={`${dateLabel}・${ctx.tenant.industryName}`} title="今日總覽" /></div>
 
       {pnl ? (
-        <Section title={`${Number(month.slice(5))} 月經營數字`} aside={<span className="flex gap-3"><Link href={`/app/${slug}/order`} className="underline underline-offset-4">報價與案件</Link><Link href={`/app/${slug}/order/expenses?month=${month}`} className="underline underline-offset-4">公司費用</Link></span>}>
-          <MonthlyNumbers p={pnl} />
+        <Section title={`${Number(month.slice(5))} 月經營數字`} aside={<span className="flex gap-3"><Link href={`/app/${slug}/order/numbers`} className="underline underline-offset-4">看明細與算法</Link><Link href={`/app/${slug}/order/numbers?month=${prevMonth}`} className="underline underline-offset-4">上個月</Link></span>}>
+          {/* 業主 12/13：每一格都能點進去看細項、看怎麼算的 */}
+          <MonthlyNumbers p={pnl} href={`/app/${slug}/order/numbers`} />
         </Section>
       ) : null}
 

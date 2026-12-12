@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type { ReactNode } from "react";
 
@@ -14,9 +16,9 @@ export function PageHeader({ eyebrow, title, description, actions }: { eyebrow?:
   );
 }
 
-export function Section({ title, aside, children, className }: { title: string; aside?: ReactNode; children: ReactNode; className?: string }) {
+export function Section({ title, aside, children, className, id }: { title: string; aside?: ReactNode; children: ReactNode; className?: string; id?: string }) {
   return (
-    <section className={cn("flex flex-col gap-3", className)}>
+    <section id={id} className={cn("flex flex-col gap-3", id && "scroll-mt-20", className)}>
       <div className="flex items-baseline justify-between gap-3 px-5 md:px-0">
         <h2 className="m-0 text-[14px] font-semibold tracking-[-0.005em]">{title}</h2>
         {aside ? <span className="text-[12px] text-muted-foreground">{aside}</span> : null}
@@ -77,26 +79,47 @@ export function todayTaipei() {
  * 用細線分隔而不是卡片（DESIGN_SYSTEM：1px 細分隔線取代陰影與卡片框）。
  * tone 只在需要注意時上色（例如到期、被拒絕）。
  */
-export type Stat = { label: string; value: ReactNode; note?: ReactNode; tone?: "warn" | "danger" | "ok" };
+export type Stat = { label: string; value: ReactNode; note?: ReactNode; tone?: "warn" | "danger" | "ok"; href?: string; active?: boolean };
+// 一排放得下才排成一排（每格至少約 10.5～11rem）；放不下就平均分兩排（6 格 → 3＋3、4 格 → 2＋2），不會出現 5＋1 這種落單。
+// 用 container query 看這一排實際有多寬（側欄開關、視窗大小都算進去）。class 要寫死，Tailwind 才掃得到。
+const STRIP_FULL: Record<number, string> = {
+  4: "@[44rem]/strip:[grid-template-columns:repeat(4,minmax(0,1fr))]",
+  5: "@[55rem]/strip:[grid-template-columns:repeat(5,minmax(0,1fr))]",
+  6: "@[63rem]/strip:[grid-template-columns:repeat(6,minmax(0,1fr))]",
+};
+
 export function StatStrip({ stats }: { stats: Stat[] }) {
   const color = { warn: "text-warn", danger: "text-danger", ok: "text-ok" };
-  const mobileCols = stats.length <= 3 ? stats.length : 2;
-  // 寬的時候一排放完；版面變窄（例如側欄打開、視窗縮小）時自動換行，每格至少 11rem，數字不會擠在一起。
+  const n = stats.length;
+  const mobileCols = n <= 3 ? n : 2;
+  const halfCols = n <= 3 ? n : Math.ceil(n / 2);
   // 分隔線用每格右邊、下面各畫一條（box-shadow），外框會把最外圈的線切掉，換行後也不會多出灰塊。
   // 數字大小跟著格子寬度縮放，金額再長也只會換行，不會疊到隔壁格。
   return (
-    <dl
-      className="m-0 grid bg-surface border-y border-hairline md:border md:border-border md:rounded-[20px] overflow-clip [grid-template-columns:repeat(var(--m),minmax(0,1fr))] md:[grid-template-columns:repeat(auto-fill,minmax(max(11rem,calc(100%/var(--n)_-_1px)),1fr))]"
-      style={{ ["--n" as string]: stats.length, ["--m" as string]: mobileCols }}
-    >
-      {stats.map((s) => (
-        <div key={s.label} className="@container min-w-0 flex flex-col gap-1.5 px-4 py-4 md:px-6 md:py-5 shadow-[1px_0_0_0_var(--color-hairline),0_1px_0_0_var(--color-hairline)]">
-          <dt className="text-[12px] text-muted-foreground">{s.label}</dt>
-          <dd className={cn("m-0 text-[clamp(18px,12cqi,26px)] md:text-[clamp(18px,11cqi,28px)] leading-[1.1] font-semibold tracking-[-0.02em] tabular-nums [overflow-wrap:anywhere]", s.tone && s.value !== 0 ? color[s.tone] : "text-foreground")}>{s.value}</dd>
-          {s.note ? <span className="text-[12px] text-muted-foreground">{s.note}</span> : null}
-        </div>
-      ))}
-    </dl>
+    <div className="@container/strip">
+      <dl
+        className={cn(
+          "m-0 grid bg-surface border-y border-hairline md:border md:border-border md:rounded-[20px] overflow-clip [grid-template-columns:repeat(var(--m),minmax(0,1fr))]",
+          n <= 6 ? cn("md:[grid-template-columns:repeat(var(--h),minmax(0,1fr))]", STRIP_FULL[n]) : "md:[grid-template-columns:repeat(auto-fill,minmax(11rem,1fr))]",
+        )}
+        style={{ ["--m" as string]: mobileCols, ["--h" as string]: halfCols }}
+      >
+        {stats.map((s) => (
+          <div key={s.label} className={cn("@container min-w-0 flex flex-col gap-1.5 px-4 py-4 md:px-6 md:py-5 shadow-[1px_0_0_0_var(--color-hairline),0_1px_0_0_var(--color-hairline)]", s.href && "relative group hover:bg-hover state-transition", s.active && "bg-hover")}>
+            {/* 有 href 的格子整格都能點（連結蓋滿整格），右上角有小箭頭 */}
+            <dt className={cn("text-[12px]", s.active ? "text-foreground font-medium" : "text-muted-foreground")}>
+              {s.href ? (
+                <Link href={s.href} aria-current={s.active ? "page" : undefined} className="flex items-center justify-between gap-2 after:absolute after:inset-0 focus-ring">
+                  {s.label}<ChevronRight size={14} className="shrink-0 text-muted-foreground group-hover:text-foreground state-transition" aria-hidden="true" />
+                </Link>
+              ) : s.label}
+            </dt>
+            <dd className={cn("m-0 text-[clamp(18px,12cqi,26px)] md:text-[clamp(18px,11cqi,28px)] leading-[1.1] font-semibold tracking-[-0.02em] tabular-nums [overflow-wrap:anywhere]", s.tone && s.value !== 0 ? color[s.tone] : "text-foreground")}>{s.value}</dd>
+            {s.note ? <span className="text-[12px] text-muted-foreground">{s.note}</span> : null}
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
 
