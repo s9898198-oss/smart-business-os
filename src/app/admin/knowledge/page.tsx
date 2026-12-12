@@ -7,14 +7,15 @@ import { Input } from "@/components/ui/field";
 import { cn } from "@/lib/cn";
 import { migrationTenantSlug } from "@/lib/legacy/config";
 import { LEGACY_COMPANY } from "@/lib/knowledge/categories";
-import { ORIGIN_LABEL, STATUS_LABEL, VERIFY_LABEL } from "./labels";
+import { ORIGIN_LABEL, STATUS_LABEL, VERIFY_LABEL, kindText } from "./labels";
+import { kindNames, loadKindOptions } from "@/lib/knowledge/kinds";
 import { KnowledgeForm } from "./knowledge-form";
 import { KnowledgeImport } from "./knowledge-import";
 
 export const metadata = { title: "企業知識庫" };
 
 const BASE = "/admin/knowledge";
-type Params = { s?: string; q?: string; tag?: string; co?: string; cat?: string };
+type Params = { s?: string; q?: string; tag?: string; co?: string; cat?: string; ty?: string };
 
 /** 企業知識庫：我們公司自己的知識，放在總平台；商家看不到 */
 export default async function KnowledgePage({ searchParams }: { searchParams: Promise<Params> }) {
@@ -28,8 +29,10 @@ export default async function KnowledgePage({ searchParams }: { searchParams: Pr
   const tag = (sp.tag ?? "").trim().slice(0, 40);
   const co = (sp.co ?? "").trim().slice(0, 80);
   const cat = (sp.cat ?? "").trim().slice(0, 40);
+  // 類型篩選：own_business:ad_marketing、general、industry:car_detailing
+  const ty = /^(own_business|general|industry)(:[a-z0-9_]{1,40})?$/.test(sp.ty ?? "") ? sp.ty! : "";
 
-  let list = supabase.from("platform_knowledge_items").select("id, code, title, content, tags, origin, verification, owner_only, status, updated_at, company, category")
+  let list = supabase.from("platform_knowledge_items").select("id, code, title, content, tags, origin, verification, owner_only, status, updated_at, company, category, kind, business_key, industry_key, ai_usable")
     .eq("status", s).order("updated_at", { ascending: false }).limit(300);
   if (q) {
     const like = `%${q.replace(/[\\%_,()]/g, " ")}%`;
@@ -38,9 +41,15 @@ export default async function KnowledgePage({ searchParams }: { searchParams: Pr
   if (tag) list = list.contains("tags", [tag]);
   if (co) list = list.eq("company", co === "（沒填）" ? "" : co);
   if (cat) list = list.eq("category", cat === "未分類" ? "" : cat);
+  if (ty) {
+    const [tk, sub] = ty.split(":");
+    list = list.eq("kind", tk);
+    if (sub && tk === "own_business") list = list.eq("business_key", sub);
+    if (sub && tk === "industry") list = list.eq("industry_key", sub);
+  }
   const count = (st: string) => supabase.from("platform_knowledge_items").select("id", { count: "exact", head: true }).eq("status", st);
   const [{ data: items, error: listErr }, { data: facets }, active, draft, retired, legacy] = await Promise.all([
-    list, supabase.from("platform_knowledge_items").select("tags, company, category").eq("status", s).limit(3000), count("active"), count("draft"), count("retired"),
+    list, supabase.from("platform_knowledge_items").select("tags, company, category, kind, business_key, industry_key").eq("status", s).limit(3000), count("active"), count("draft"), count("retired"),
     supabase.from("platform_knowledge_items").select("id", { count: "exact", head: true }).neq("legacy_ref", ""),
   ]);
   // 資料庫還沒建好（例如 deploy 沒跑到）時，直接講清楚，不要只顯示「還沒有知識」
@@ -50,16 +59,24 @@ export default async function KnowledgePage({ searchParams }: { searchParams: Pr
   const fileCount = new Map<string, number>();
   for (const f of files ?? []) fileCount.set(f.item_id, (fileCount.get(f.item_id) ?? 0) + 1);
 
-  const tally = (pick: (r: { tags: string[]; company: string; category: string }) => string[]) => {
+  type Facet = { tags: string[]; company: string; category: string; kind: string; business_key: string | null; industry_key: string | null };
+  const tally = (pick: (r: Facet) => string[]) => {
     const m = new Map<string, number>();
-    for (const r of (facets ?? []) as { tags: string[]; company: string; category: string }[]) for (const x of pick(r)) m.set(x, (m.get(x) ?? 0) + 1);
+    for (const r of (facets ?? []) as Facet[]) for (const x of pick(r)) m.set(x, (m.get(x) ?? 0) + 1);
     return [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   };
+  const kindOpts = await loadKindOptions();
+  const names = kindNames(kindOpts);
+  const kindKey = (r: { kind: string; business_key: string | null; industry_key: string | null }) =>
+    r.kind === "own_business" ? `own_business:${r.business_key}` : r.kind === "industry" ? `industry:${r.industry_key}` : "general";
+  const KIND_ORDER = ["own_business", "general", "industry"];
+  const kinds = tally((r) => [kindKey(r)]).sort((a, b) => KIND_ORDER.indexOf(a[0].split(":")[0]) - KIND_ORDER.indexOf(b[0].split(":")[0]) || a[0].localeCompare(b[0]));
+  const kindLabel = (key: string) => { const [kind, sub] = key.split(":"); return kindText({ kind, business_key: kind === "own_business" ? sub : null, industry_key: kind === "industry" ? sub : null }, names); };
   const companies = tally((r) => [r.company || "（沒填）"]);
   const categories = tally((r) => [r.category || "未分類"]);
   const topTags = tally((r) => r.tags).slice(0, 30);
   const href = (o: Partial<Params>) => {
-    const p = new URLSearchParams(Object.entries({ s, q, tag, co, cat, ...o }).filter(([k, v]) => v && !(k === "s" && v === "active")) as [string, string][]);
+    const p = new URLSearchParams(Object.entries({ s, q, tag, co, cat, ty, ...o }).filter(([k, v]) => v && !(k === "s" && v === "active")) as [string, string][]);
     return `${BASE}${p.size ? `?${p}` : ""}`;
   };
   const chip = (key: string, label: string, n: number, on: boolean, to: string) => (
@@ -82,7 +99,7 @@ export default async function KnowledgePage({ searchParams }: { searchParams: Pr
     <>
       <div className="px-5 md:px-0">
         <PageHeader eyebrow="平台管理後台" title="企業知識庫"
-          description="我們自己和客戶的決策、經驗、話術、規則和檔案。只放在總平台，商家看不到；標「機密」的只有平台負責人看得到。" />
+          description="分三種：自有企業（我們自己的事業，不給其他商家的 AI）、通用商業、產業。只放在總平台，商家看不到原文；標「機密」的只有平台負責人看得到。" />
       </div>
       {notReady ? (
         <div className="px-5 md:px-0"><Notice kind="warn">企業知識庫的資料庫還沒建好（{(ownerErr ?? listErr)?.code || "未知"}），所以這裡是空的。請到 Supabase 的 SQL Editor 執行 deploy 資料夾裡的「26_企業知識庫補齊與附件」，再重新整理這頁。</Notice></div>
@@ -103,6 +120,7 @@ export default async function KnowledgePage({ searchParams }: { searchParams: Pr
           {tag ? <input type="hidden" name="tag" value={tag} /> : null}
           {co ? <input type="hidden" name="co" value={co} /> : null}
           {cat ? <input type="hidden" name="cat" value={cat} /> : null}
+          {ty ? <input type="hidden" name="ty" value={ty} /> : null}
           <Input name="q" defaultValue={q} placeholder="搜尋標題、內容、編號" aria-label="搜尋" className="max-w-sm" />
           <button className="h-11 px-4 shrink-0 whitespace-nowrap rounded-[12px] border border-border bg-surface text-[14px] font-semibold hover:bg-hover">搜尋</button>
         </form>
@@ -113,9 +131,15 @@ export default async function KnowledgePage({ searchParams }: { searchParams: Pr
             ))}
           </div>
         ) : null}
+        {kinds.length ? (
+          <div className="grid gap-1.5 px-5 md:px-0 pb-2">
+            <span className="text-[12px] text-muted-foreground">知識類型（自有企業不會給其他商家的 AI 使用）</span>
+            <div className="flex flex-wrap gap-1.5">{kinds.map(([x, n]) => chip(`ty-${x}`, kindLabel(x), n, ty === x, href({ ty: ty === x ? "" : x })))}</div>
+          </div>
+        ) : null}
         {companies.length ? (
           <div className="grid gap-1.5 px-5 md:px-0 pb-2">
-            <span className="text-[12px] text-muted-foreground">哪個企業的</span>
+            <span className="text-[12px] text-muted-foreground">相關企業或客戶</span>
             <div className="flex flex-wrap gap-1.5">{companies.map(([x, n]) => chip(`co-${x}`, x, n, co === x, href({ co: co === x ? "" : x })))}</div>
           </div>
         ) : null}
@@ -131,15 +155,15 @@ export default async function KnowledgePage({ searchParams }: { searchParams: Pr
             <div className="flex flex-wrap gap-1.5 mt-2">{topTags.map(([x, n]) => chip(`tag-${x}`, x, n, tag === x, href({ tag: tag === x ? "" : x })))}</div>
           </details>
         ) : null}
-        {q || tag || co || cat ? <p className="m-0 mb-2 px-5 md:px-0 text-[13px] text-muted-foreground">{[q ? `「${q}」` : "", co ? `企業「${co}」` : "", cat ? `分類「${cat}」` : "", tag ? `標籤「${tag}」` : ""].filter(Boolean).join("、")}：{(items ?? []).length} 條</p> : null}
+        {q || tag || co || cat || ty ? <p className="m-0 mb-2 px-5 md:px-0 text-[13px] text-muted-foreground">{[q ? `「${q}」` : "", ty ? kindLabel(ty) : "", co ? `企業「${co}」` : "", cat ? `分類「${cat}」` : "", tag ? `標籤「${tag}」` : ""].filter(Boolean).join("、")}：{(items ?? []).length} 條</p> : null}
         <Panel>
-          {!(items ?? []).length ? <EmptyState title={q || tag || co || cat ? "沒有符合的知識" : s === "active" ? "還沒有知識" : `沒有${STATUS_LABEL[s]}的知識`} body={q || tag || co || cat ? "換個關鍵字、企業或分類試試看。" : manage ? "在下方新增，或從均祐企業匯入。" : "平台負責人確認過的知識會出現在這裡。"} /> : (
+          {!(items ?? []).length ? <EmptyState title={q || tag || co || cat || ty ? "沒有符合的知識" : s === "active" ? "還沒有知識" : `沒有${STATUS_LABEL[s]}的知識`} body={q || tag || co || cat || ty ? "換個關鍵字、企業或分類試試看。" : manage ? "在下方新增，或從均祐企業匯入。" : "平台負責人確認過的知識會出現在這裡。"} /> : (
             <ul className="m-0 p-0 list-none">
               {(items ?? []).map((k) => (
                 <li key={k.id} className="border-b border-border last:border-b-0">
                   <Link href={`${BASE}/${k.id}`} className="grid gap-1 px-5 md:px-6 py-3.5 hover:bg-hover md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
                     <span className="flex flex-col gap-1 min-w-0">
-                      <span className="text-[12px] text-muted-foreground">{k.company || "（沒填企業）"}・{k.category || "未分類"}{fileCount.get(k.id) ? `・附件 ${fileCount.get(k.id)}` : ""}</span>
+                      <span className="text-[12px] text-muted-foreground">{kindText(k, names)}・{k.company || "（沒填企業）"}・{k.category || "未分類"}{fileCount.get(k.id) ? `・附件 ${fileCount.get(k.id)}` : ""}</span>
                       <span className="font-medium">{k.title}</span>
                       <span className="text-[13px] text-muted-foreground line-clamp-2">{k.content}</span>
                       <span className="flex flex-wrap items-center gap-1.5">
@@ -148,6 +172,7 @@ export default async function KnowledgePage({ searchParams }: { searchParams: Pr
                     </span>
                     <span className="flex flex-wrap items-center gap-x-3 gap-y-1 md:justify-end text-[13px]">
                       {k.owner_only ? <Status kind="warn">機密</Status> : null}
+                      {k.ai_usable ? <Status kind="ok">AI 可用</Status> : null}
                       <Status kind={k.verification === "verified" ? "ok" : "muted"}>{VERIFY_LABEL[k.verification]}</Status>
                       <span className="text-muted-foreground">{ORIGIN_LABEL[k.origin]}・{formatDate(k.updated_at.slice(0, 10))}</span>
                     </span>
@@ -165,7 +190,7 @@ export default async function KnowledgePage({ searchParams }: { searchParams: Pr
             <Panel className="px-5 md:px-6 py-4">
               <details>
                 <summary className="cursor-pointer font-semibold text-[14px]">寫一條新的知識</summary>
-                <div className="mt-4"><KnowledgeForm companies={suggest} categories={categories.map(([c]) => c).filter((c) => c !== "未分類")} /></div>
+                <div className="mt-4"><KnowledgeForm companies={suggest} categories={categories.map(([c]) => c).filter((c) => c !== "未分類")} kinds={kindOpts} /></div>
               </details>
             </Panel>
           </Section>

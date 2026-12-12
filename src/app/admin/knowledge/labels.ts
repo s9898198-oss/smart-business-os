@@ -8,3 +8,13 @@ export const VERIFY_LABEL: Record<string, string> = { verified: "已驗證", obs
 export function parseTags(s: string): string[] {
   return [...new Set(s.split(/[,，、\s]+/).map((x) => x.trim().replace(/^#/, "")).filter(Boolean).map((x) => x.slice(0, 40)))].slice(0, 20);
 }
+
+/** 知識類型（D-052）。商家專屬知識之後另外放在有 tenant_id 的表，不在這裡 */
+export const KIND_LABEL: Record<string, string> = { own_business: "自有企業", general: "通用商業", industry: "產業" };
+
+/** 列表、標題上顯示的類型文字，例：「自有企業：廣告行銷公司」「產業：汽車美容・包膜」「通用商業」 */
+export function kindText(k: { kind: string; business_key: string | null; industry_key: string | null }, names: { businesses: Map<string, string>; industries: Map<string, string> }) {
+  if (k.kind === "own_business") return `自有企業：${names.businesses.get(k.business_key ?? "") ?? k.business_key ?? "未指定"}`;
+  if (k.kind === "industry") return `產業：${names.industries.get(k.industry_key ?? "") ?? k.industry_key ?? "未指定"}`;
+  return KIND_LABEL[k.kind] ?? k.kind;
+}
