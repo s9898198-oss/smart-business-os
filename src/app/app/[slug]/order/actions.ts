@@ -180,12 +180,14 @@ export async function updateOrder(_: FormResult, form: FormData): Promise<FormRe
   if (!prep.ok) return { ok: false, message: prep.message };
   const startedOn = str(form, "startedOn");
   if (startedOn && !isDate(startedOn)) return { ok: false, message: "開始營運日格式不正確" };
+  const serviceStartOn = str(form, "serviceStartOn");
+  if (serviceStartOn && !isDate(serviceStartOn)) return { ok: false, message: "服務開始日格式不正確" };
   const supabase = await createClient();
-  const { data: before } = await supabase.from("orders").select("title, signed_on, work_days, day_mode, holidays, service_months, started_on, started_note, due_on, note").eq("id", id).maybeSingle();
+  const { data: before } = await supabase.from("orders").select("title, signed_on, work_days, day_mode, holidays, service_months, service_start_on, started_on, started_note, due_on, note").eq("id", id).maybeSingle();
   // 有簽約日＋準備天數 → 期限由資料庫自動計算；只填期限 → 用手動期限
   const patch: Record<string, unknown> = {
     title: str(form, "title").slice(0, 80), note: str(form, "note").slice(0, 2000), signed_on: signedOn || null, work_days: workDays,
-    day_mode: prep.dayMode, holidays: prep.holidays, service_months: prep.serviceMonths,
+    day_mode: prep.dayMode, holidays: prep.holidays, service_months: prep.serviceMonths, service_start_on: serviceStartOn || null,
     started_on: startedOn || null, started_note: str(form, "startedNote").slice(0, 200),
   };
   if (!workDays || !signedOn) patch.due_on = dueOn || null;
@@ -227,16 +229,68 @@ export async function saveDeliverable(_: FormResult, form: FormData): Promise<Fo
     done: z.coerce.number().int().min(0).max(9999),
   }).safeParse({ label: str(form, "label"), target: str(form, "target") || "0", scheduled: str(form, "scheduled") || "0", done: str(form, "done") || "0" });
   if (!p.success) return { ok: false, message: "數量請輸入 0～9999 的整數" };
-  const row = { label: p.data.label, target_qty: p.data.target, scheduled_qty: p.data.scheduled, done_qty: p.data.done };
+  const row: { label: string; target_qty: number; scheduled_qty?: number; done_qty?: number } = { label: p.data.label, target_qty: p.data.target, scheduled_qty: p.data.scheduled, done_qty: p.data.done };
   const supabase = await createClient();
   const id = str(form, "id");
   const orderId = str(form, "orderId");
+  // 自動計算的項目（社群排程＋逐件紀錄）：數字由系統算，只能改名稱與目標數量
+  if (id) {
+    const { data: cur } = await supabase.from("order_deliverables").select("auto_source").eq("id", id).eq("tenant_id", r.ctx.tenant.id).maybeSingle();
+    if (cur?.auto_source) { delete row.scheduled_qty; delete row.done_qty; }
+  }
   const { error } = id
     ? await supabase.from("order_deliverables").update(row).eq("id", id).eq("tenant_id", r.ctx.tenant.id)
     : await supabase.from("order_deliverables").insert({ ...row, tenant_id: r.ctx.tenant.id, order_id: orderId, sort_order: 99 });
   if (error) return { ok: false, message: "資料庫拒絕這次修改" };
-  await audit(r.ctx, "order.update", "order", orderId, `交付進度「${row.label}」：排程 ${row.scheduled_qty}、完成 ${row.done_qty}／${row.target_qty}`);
+  await audit(r.ctx, "order.update", "order", orderId, `交付進度「${row.label}」：${row.scheduled_qty === undefined ? "（自動計算）" : `排程 ${row.scheduled_qty}、完成 ${row.done_qty}`}／${row.target_qty}`);
   return done(slug, "已儲存");
+}
+
+// ---------------------------------------------------------------------
+// 交付逐件紀錄（用其他方式交給客戶的，例：用 LINE 傳短影音）
+// 同一案件、同一類、同一標題只算一件；交付數字由資料庫自動重算
+// ---------------------------------------------------------------------
+const DELIVERY_KIND = ["post", "video", "other"] as const;
+export async function addDeliveryItem(_: FormResult, form: FormData): Promise<FormResult> {
+  const { slug, r } = await auth(form, "order.delivery");
+  if (!r.ok) return { ok: false, message: r.message };
+  const orderId = str(form, "orderId");
+  const kind = str(form, "kind");
+  const title = str(form, "title");
+  const deliveredOn = str(form, "deliveredOn");
+  if (!DELIVERY_KIND.includes(kind as (typeof DELIVERY_KIND)[number])) return { ok: false, message: "請選擇類型" };
+  if (!title || title.length > 200) return { ok: false, message: "請輸入標題（200 字以內）" };
+  if (deliveredOn && !isDate(deliveredOn)) return { ok: false, message: "日期格式不正確" };
+  const supabase = await createClient();
+  const { error } = await supabase.from("delivery_items").insert({
+    tenant_id: r.ctx.tenant.id, order_id: orderId, kind, title, made_on: null, delivered_on: deliveredOn || null, how: deliveredOn ? "other" : "",
+    note: str(form, "note").slice(0, 500), created_by: r.ctx.user.id,
+  });
+  if (error) return { ok: false, message: error.code === "23505" ? "這個案件已經有同一類、同一標題的紀錄（同一件只算一次）" : "資料庫拒絕這次新增" };
+  await audit(r.ctx, "order.delivery", "order", orderId, `交付紀錄：新增「${title}」${deliveredOn ? `（${deliveredOn} 交付）` : "（還沒交）"}`);
+  return done(slug, "已記錄");
+}
+
+export async function setDeliveryItem(_: FormResult, form: FormData): Promise<FormResult> {
+  const { slug, r } = await auth(form, "order.delivery");
+  if (!r.ok) return { ok: false, message: r.message };
+  const id = str(form, "id");
+  const op = str(form, "op");
+  const supabase = await createClient();
+  const { data: before } = await supabase.from("delivery_items").select("order_id, title, delivered_on").eq("id", id).eq("tenant_id", r.ctx.tenant.id).maybeSingle();
+  if (!before) return { ok: false, message: "找不到這筆紀錄" };
+  if (op === "delete") {
+    const { data, error } = await supabase.from("delivery_items").delete().eq("id", id).eq("tenant_id", r.ctx.tenant.id).select("id");
+    if (error || !data?.length) return { ok: false, message: "資料庫拒絕這次刪除" };
+    await audit(r.ctx, "order.delivery", "order", before.order_id, `交付紀錄：刪除「${before.title}」`, before);
+    return done(slug, "已刪除");
+  }
+  const deliveredOn = op === "deliver" ? (str(form, "deliveredOn") || new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(new Date())) : null;
+  if (deliveredOn && !isDate(deliveredOn)) return { ok: false, message: "日期格式不正確" };
+  const { data, error } = await supabase.from("delivery_items").update({ delivered_on: deliveredOn, how: deliveredOn ? "other" : "" }).eq("id", id).eq("tenant_id", r.ctx.tenant.id).select("id");
+  if (error || !data?.length) return { ok: false, message: "資料庫拒絕這次修改" };
+  await audit(r.ctx, "order.delivery", "order", before.order_id, `交付紀錄：「${before.title}」${deliveredOn ? `標成 ${deliveredOn} 已交付` : "改回還沒交"}`, before, { delivered_on: deliveredOn });
+  return done(slug, deliveredOn ? "已標成交付" : "已改回還沒交");
 }
 
 // ---------------------------------------------------------------------

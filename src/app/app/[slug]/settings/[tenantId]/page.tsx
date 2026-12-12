@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { getTenantContext } from "@/lib/tenant";
+import Link from "next/link";
 import { PageHeader, Panel, EmptyState } from "@/components/ui/misc";
+import { migrationTenantSlug } from "@/lib/legacy/config";
 import { SettingsForm } from "./form";
 
 export const metadata = { title: "商家設定" };
@@ -17,6 +19,9 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
     <>
       <div className="px-5 md:px-0"><PageHeader eyebrow={`商家編號 ${ctx.tenant.id}`} title="商家設定" /></div>
       <SettingsForm slug={slug} tenant={ctx.tenant} />
+      {migrationTenantSlug() === ctx.tenant.slug ? (
+        <div className="px-5 md:px-0"><Link href={`/app/${slug}/migrate`} className="inline-flex items-center h-10 px-4 rounded-[12px] border border-border bg-surface text-[14px] font-semibold hover:bg-hover">均祐企業搬遷</Link></div>
+      ) : null}
     </>
   );
 }
