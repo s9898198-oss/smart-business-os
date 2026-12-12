@@ -176,8 +176,14 @@ export function Shell({
         </div>
 
         <div className="mx-3 mb-3 p-2 rounded-[14px] flex items-center gap-2.5 hover:bg-hover state-transition">
-          {footerNote ? <span title={footerNote} className="flex"><UserAvatar email={footerNote} size="md" /></span> : null}
-          <span className="flex-1" />
+          {/* 左下角：商家標誌＋名稱（不顯示 Email，滑鼠移上去才看得到登入帳號） */}
+          <span className="flex items-center gap-2.5 min-w-0 flex-1" title={footerNote ? `登入帳號：${footerNote}` : undefined}>
+            <WorkspaceMark name={workspace} logoUrl={logoUrl} color={primaryColor} size={32} />
+            <span className="flex flex-col min-w-0">
+              <span className="text-[14px] font-semibold truncate leading-tight">{workspace}</span>
+              <span className="text-[12px] text-muted-foreground truncate leading-tight mt-0.5">{roleLabel}</span>
+            </span>
+          </span>
           {canSwitch ? (
             <Link
               href="/select"
