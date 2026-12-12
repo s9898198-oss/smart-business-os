@@ -9,12 +9,7 @@ import { ActionForm } from "@/components/ui/action-form";
 import { caseAlert, postTarget, taipeiDay } from "@/lib/social/alerts";
 import { PROVIDERS, socialConfig, syncEnabled } from "@/lib/social/sync";
 import { linkAccount, setProviderSync, syncNow } from "./actions";
-
-const PROVIDER: Record<string, string> = { postforme: "Post for Me", buffer: "Buffer" };
-const POST_STATUS: Record<string, { label: string; tone: "ok" | "warn" | "danger" | "muted" | "ink" }> = {
-  draft: { label: "草稿", tone: "muted" }, scheduled: { label: "已排程", tone: "ink" }, processing: { label: "發布中", tone: "warn" },
-  published: { label: "已發布", tone: "ok" }, partial: { label: "部分失敗", tone: "danger" }, failed: { label: "失敗", tone: "danger" }, unknown: { label: "待核對", tone: "warn" },
-};
+import { PROVIDER, PostRow } from "./post-row";
 
 type Acc = { id: string; provider: string; platform: string; username: string; status: string; order_id: string | null; missing_since: string | null; last_synced_at: string | null };
 type Post = { id: string; provider: string; caption: string; scheduled_at: string | null; status: string; missing_since: string | null; social_post_targets: { account_id: string; result: string; error: string; platform_url: string }[] };
@@ -174,7 +169,7 @@ export default async function SocialPage({ params }: { params: Promise<{ slug: s
         <Panel>
           {!upcoming.length ? <EmptyState title="沒有待發的貼文" body="同步後會列出接下來排定的貼文。" /> : (
             <ul className="m-0 p-0 list-none">
-              {upcoming.map((p) => <PostRow key={p.id} p={p} accName={accName} />)}
+              {upcoming.map((p) => <PostRow key={p.id} p={p} targets={p.social_post_targets} accName={accName} />)}
             </ul>
           )}
         </Panel>
@@ -183,26 +178,10 @@ export default async function SocialPage({ params }: { params: Promise<{ slug: s
       {problems.length ? (
         <Section title="需要注意的貼文" aside="失敗、部分失敗、待核對、平台上找不到">
           <Panel>
-            <ul className="m-0 p-0 list-none">{problems.map((p) => <PostRow key={p.id} p={p} accName={accName} />)}</ul>
+            <ul className="m-0 p-0 list-none">{problems.map((p) => <PostRow key={p.id} p={p} targets={p.social_post_targets} accName={accName} />)}</ul>
           </Panel>
         </Section>
       ) : null}
     </>
-  );
-}
-
-function PostRow({ p, accName }: { p: Post; accName: Map<string, string> }) {
-  const st = POST_STATUS[p.status] ?? POST_STATUS.unknown;
-  return (
-    <li className="border-b border-border last:border-b-0 px-5 md:px-6 py-3 grid gap-1 md:grid-cols-[9rem_minmax(0,1fr)_auto] md:items-center">
-      <span className="tabular-nums text-[14px]">{p.scheduled_at ? formatDateTime(p.scheduled_at) : "未排時間"}</span>
-      <span className="flex flex-col min-w-0">
-        <span className="truncate text-[14px]">{p.caption.split("\n")[0] || "（沒有文案）"}</span>
-        <span className="text-[13px] text-muted-foreground truncate">
-          {p.social_post_targets.map((t) => `${accName.get(t.account_id) ?? "?"}${t.result === "failed" ? "（失敗）" : t.result === "success" ? "（成功）" : ""}`).join("、")}・{PROVIDER[p.provider]}
-        </span>
-      </span>
-      <span className="flex items-center gap-2 md:justify-end">{p.missing_since ? <Status kind="warn">平台上找不到</Status> : null}<Status kind={st.tone}>{st.label}</Status></span>
-    </li>
   );
 }

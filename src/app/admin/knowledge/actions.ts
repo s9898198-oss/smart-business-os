@@ -8,6 +8,7 @@ import { writeAudit } from "@/lib/audit";
 import type { FormResult } from "@/components/ui/action-form";
 import { knowledgeFile, importKnowledge, type KnowledgeResult } from "@/lib/legacy/knowledge";
 import { ORIGIN_LABEL, VERIFY_LABEL, parseTags } from "./labels";
+import { knFiles, prepareFiles, verifyFiles, type KnVerify } from "@/lib/knowledge/files";
 
 /**
  * 企業知識庫（總平台）：只有平台負責人可以新增、修改、確認、停用、匯入。
@@ -33,6 +34,7 @@ function fields(form: FormData) {
     rationale: str(form, "rationale", 2000), outcome: str(form, "outcome", 2000), tags: parseTags(str(form, "tags", 1000)),
     origin: origin in ORIGIN_LABEL ? origin : "user_decision", verification: verification in VERIFY_LABEL ? verification : "unverified",
     owner_only: form.get("ownerOnly") === "on",
+    company: str(form, "company", 80), category: str(form, "category", 40),
   };
 }
 
@@ -62,6 +64,7 @@ export async function saveKnowledge(_: FormResult, form: FormData): Promise<Form
   const { data: v, error } = await supabase.rpc("update_platform_knowledge", {
     p_id: id, p_title: f.title, p_content: f.content, p_applies_when: f.applies_when, p_rationale: f.rationale, p_outcome: f.outcome,
     p_tags: f.tags, p_origin: f.origin, p_verification: f.verification, p_owner_only: f.owner_only, p_reason: str(form, "reason", 300),
+    p_company: f.company, p_category: f.category,
   });
   if (error) return { ok: false, message: "資料庫拒絕這次修改" };
   await writeAudit({ tenantId: null, actorId: r.user.id, actorEmail: r.user.email, action: "knowledge.edit", targetType: "knowledge", targetId: id,
@@ -102,4 +105,50 @@ export async function runKnowledgeImport(data: unknown, dryRun: boolean): Promis
   } catch (e) {
     return { ok: false, message: `${dryRun ? "預覽" : "匯入"}失敗：${e instanceof Error ? e.message : String(e)}` };
   }
+}
+
+/** 附件：先建好待上傳紀錄、發上傳權杖（瀏覽器直接傳到私有空間）；已經傳過一樣的檔案就略過 */
+export async function prepareKnowledgeUpload(itemId: string, files: unknown): Promise<{ ok: boolean; message?: string; skipped?: string[]; uploads?: { id: string; name: string; path: string; token: string }[] }> {
+  const r = await owner("knowledge.file");
+  if (!r.ok) return { ok: false, message: r.message };
+  const p = knFiles.safeParse(files);
+  if (!p.success) return { ok: false, message: `檔案不對：${p.error.issues[0]?.message ?? ""}（一次最多 20 個、每個最多 50 MB）` };
+  const supabase = await createClient();
+  const { data: item } = await supabase.from("platform_knowledge_items").select("id").eq("id", itemId).maybeSingle();
+  if (!item) return { ok: false, message: "找不到這條知識" };
+  try {
+    return { ok: true, ...(await prepareFiles(createAdminClient(), itemId, r.user.id, p.data)) };
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** 附件：伺服器讀回來重算 SHA-256，一致才算已核對 */
+export async function verifyKnowledgeUpload(itemId: string, ids: string[]): Promise<{ ok: boolean; message?: string; results?: KnVerify[] }> {
+  const r = await owner("knowledge.file");
+  if (!r.ok) return { ok: false, message: r.message };
+  const supabase = await createClient();
+  const { data: item } = await supabase.from("platform_knowledge_items").select("id, title").eq("id", itemId).maybeSingle();
+  if (!item) return { ok: false, message: "找不到這條知識" };
+  const results = await verifyFiles(createAdminClient(), itemId, (Array.isArray(ids) ? ids : []).map(String));
+  const ok = results.filter((x) => x.result === "verified");
+  if (ok.length) await writeAudit({ tenantId: null, actorId: r.user.id, actorEmail: r.user.email, action: "knowledge.file", targetType: "knowledge", targetId: itemId,
+    summary: `企業知識庫「${item.title}」加了附件：${ok.map((x) => x.name).join("、").slice(0, 300)}` });
+  revalidatePath(`${BASE}/${itemId}`);
+  return { ok: true, results };
+}
+
+/** 附件：拿掉（不刪檔，只是不再顯示） */
+export async function removeKnowledgeFile(_: FormResult, form: FormData): Promise<FormResult> {
+  const id = str(form, "id", 100), itemId = str(form, "itemId", 100);
+  const r = await owner("knowledge.file.remove");
+  if (!r.ok) return { ok: false, message: r.message };
+  const supabase = await createClient();
+  const { data: f } = await supabase.from("platform_knowledge_files").select("id, name").eq("id", id).eq("item_id", itemId).is("removed_at", null).maybeSingle();
+  if (!f) return { ok: false, message: "找不到這個附件" };
+  const { error } = await createAdminClient().from("platform_knowledge_files").update({ removed_at: new Date().toISOString() }).eq("id", id);
+  if (error) return { ok: false, message: "資料庫拒絕這次修改" };
+  await writeAudit({ tenantId: null, actorId: r.user.id, actorEmail: r.user.email, action: "knowledge.file.remove", targetType: "knowledge", targetId: itemId, summary: `企業知識庫拿掉附件「${f.name}」（檔案保留）` });
+  revalidatePath(`${BASE}/${itemId}`);
+  return { ok: true, message: "已拿掉（檔案還留在儲存空間）" };
 }

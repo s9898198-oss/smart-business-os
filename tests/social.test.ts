@@ -9,6 +9,7 @@ import { readBuffer, readPostForMe, summarize, type FetchLike } from "@/lib/soci
 import { saveSnapshot } from "@/lib/social/store";
 import { caseAlert, postTarget } from "@/lib/social/alerts";
 import { enabledProviders, isStale, syncEnabled } from "@/lib/social/sync";
+import { buildCaseSocial, loadCaseSocial } from "@/lib/social/case-posts";
 
 let ownerA: SupabaseClient, staffA: SupabaseClient, ownerB: SupabaseClient;
 let tA: string, tB: string, orderA: string, orderB: string;
@@ -226,5 +227,46 @@ describe("各平台同步開關（業主 12/12：Buffer 額度用完先暫停，
     expect(bufferCalls).toEqual([]);
     expect((await admin.from("social_posts").select("id", { count: "exact", head: true }).eq("tenant_id", tA).eq("provider", "postforme")).count).toBe(before);
     expect((await admin.from("social_accounts").select("id", { count: "exact", head: true }).eq("tenant_id", tA)).count).toBeGreaterThan(0);
+  });
+});
+
+describe("案件追蹤裡的社群發布狀況（業主 12/12：案件追蹤裡要有社群發布狀況）", () => {
+  const caseA = () => ({ id: orderA, service_end_on: "2027-03-09", due_on: "2026-12-09", deliverables: [{ label: "短影音", target_qty: 30 }, { label: "圖文", target_qty: 30 }] });
+  const now = new Date("2026-12-12T04:00:00Z");
+
+  it("老闆：只列綁在這個案件的帳號（玩具店），一篇投兩個帳號只算一篇、只帶這案帳號的結果；分成待發和之前的", async () => {
+    const m = await loadCaseSocial(ownerA, tA, [caseA()], now);
+    const so = m.get(orderA)!;
+    expect(so.accounts.map((a) => a.username)).toEqual(["bugu_planet"]);
+    const done = so.past.find((p) => p.caption === "第一篇")!;
+    expect(done.targets).toEqual([expect.objectContaining({ result: "success", platform_url: "https://instagram.com/p/1" })]);   // 車業那個失敗的帳號不屬於這案
+    expect(so.next?.caption).toBe("第二篇");
+    expect(so.upcoming.every((p) => Date.parse(p.scheduled_at!) >= now.getTime())).toBe(true);
+    expect(so.target).toBe(30);
+    expect(new Set(so.posts.map((p) => p.id)).size).toBe(so.posts.length);
+  });
+
+  it("沒有社群權限的員工、別家老闆：讀不到任何案件的發布狀況", async () => {
+    expect((await loadCaseSocial(staffA, tA, [caseA()], now)).size).toBe(0);
+    expect((await loadCaseSocial(ownerB, tA, [caseA()], now)).size).toBe(0);
+  });
+
+  it("沒有綁帳號的案件不出現；排到服務期之後、失敗的會被標出來", () => {
+    const acc = { id: "a1", username: "x", platform: "instagram", provider: "postforme", order_id: "o1" };
+    const post = (id: string, at: string, status: string, result = "pending") => ({ account_id: "a1", result, error: result === "failed" ? "token expired" : "", platform_url: "", social_posts: { id, provider: "postforme", caption: id, scheduled_at: at, status, missing_since: null } });
+    const so = buildCaseSocial({ id: "o1", service_end_on: "2027-03-09", due_on: null, deliverables: [{ label: "圖文", target_qty: 3 }] }, [acc], [
+      post("p1", "2026-12-01T03:00:00Z", "published", "success"),
+      post("p2", "2026-12-05T03:00:00Z", "failed", "failed"),
+      post("p3", "2027-01-10T03:00:00Z", "scheduled"),
+      post("p4", "2027-03-20T03:00:00Z", "scheduled"),
+      post("p5", "2026-12-11T03:00:00Z", "scheduled"),   // 時間過了還沒回報
+      { ...post("other", "2027-01-11T03:00:00Z", "scheduled"), account_id: "別的帳號" },
+    ], now);
+    expect(so.posts.map((p) => p.id)).toEqual(["p1", "p2", "p5", "p3", "p4"]);
+    expect(so.upcoming.map((p) => p.id)).toEqual(["p3", "p4"]);
+    expect(so.past.map((p) => p.id)).toEqual(["p5", "p2", "p1"]);
+    expect(so.posts.filter((p) => p.overdue).map((p) => p.id)).toEqual(["p5"]);
+    expect(so.lastPublished?.id).toBe("p1");
+    expect(so.alert).toMatchObject({ published: 1, failed: 1, beyond: 1, planned: 3, shortfall: 0 });
   });
 });
