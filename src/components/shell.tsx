@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { motion } from "motion/react";
 import { cn } from "@/lib/cn";
 import {
-  CalendarDays, Calculator, ChevronDown, ChevronsUpDown, ClipboardList, Home, LayoutGrid, Lock, LogOut, Menu, MessageCircle,
+  CalendarDays, Calculator, ChevronDown, ChevronsUpDown, ClipboardList, Home, LayoutGrid, Lock, LogOut, Menu, MessageCircle, RotateCw,
   MessagesSquare, Megaphone, Plus, ScrollText, Settings, ShieldCheck, Store, Users, Wallet, Tag as TagIcon, Contact, type LucideIcon,
 } from "lucide-react";
 import { useFluidHover, useRegisterFluidHoverItem } from "@/components/smoothui/hooks/use-fluid-hover";
@@ -113,7 +113,7 @@ function useRefresh() {
 }
 
 export function Shell({
-  workspace, roleLabel, logoUrl, primaryColor, nav, locked, secondary, mobileTabs, footerNote, navLabel = "功能", children,
+  workspace, roleLabel, logoUrl, primaryColor, nav, locked, secondary, mobileTabs, footerNote, navLabel = "功能", canSwitch = false, children,
 }: {
   workspace: string;
   roleLabel: string;
@@ -126,6 +126,8 @@ export function Shell({
   /** 目前登入者的 Email（顯示在左下角帳號區） */
   footerNote?: string;
   navLabel?: string;
+  /** 能切換工作區（我們團隊）。一般商家只有自己一間，不顯示切換按鈕。 */
+  canSwitch?: boolean;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -136,7 +138,8 @@ export function Shell({
       {/* 電腦版：左側導覽 */}
       <nav aria-label="主選單" className="hidden md:flex w-[248px] shrink-0 flex-col bg-sidebar sticky top-0 h-dvh">
         <div className="px-3 pt-3 pb-2">
-          <Link href="/select" className="group flex items-center gap-3 p-2.5 rounded-[14px] hover:bg-hover state-transition" title="切換工作區">
+          {/* 點商家名稱＝重新整理畫面（切換工作區移到左下角，只有我們團隊看得到） */}
+          <button type="button" onClick={refresh} className="w-full text-left group flex items-center gap-3 p-2.5 rounded-[14px] hover:bg-hover state-transition focus-ring" title="重新整理">
             <span className="relative shrink-0 flex">
               <span className="ws-mark flex">
                 <WorkspaceMark name={workspace} logoUrl={logoUrl} color={primaryColor} size={36} />
@@ -149,8 +152,8 @@ export function Shell({
               <FlowName text={workspace} className="text-[15px] font-semibold truncate leading-tight" />
               <span className="text-[12px] text-muted-foreground leading-tight mt-0.5">{roleLabel}</span>
             </span>
-            <ChevronsUpDown size={14} className="text-muted-foreground group-hover:text-foreground" aria-hidden="true" />
-          </Link>
+            <RotateCw size={14} className="text-muted-foreground opacity-0 group-hover:opacity-100 state-transition" aria-hidden="true" />
+          </button>
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-3 flex flex-col gap-5">
@@ -170,8 +173,18 @@ export function Shell({
         </div>
 
         <div className="mx-3 mb-3 p-2 rounded-[14px] flex items-center gap-2.5 hover:bg-hover state-transition">
-          {footerNote ? <UserAvatar email={footerNote} size="md" /> : null}
-          <span className="flex-1 min-w-0 text-[12px] text-subtle-foreground truncate" title={footerNote}>{footerNote}</span>
+          {footerNote ? <span title={footerNote} className="flex"><UserAvatar email={footerNote} size="md" /></span> : null}
+          <span className="flex-1" />
+          {canSwitch ? (
+            <Link
+              href="/select"
+              className="size-9 inline-flex items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-ring state-transition"
+              aria-label="切換工作區"
+              title="切換工作區"
+            >
+              <ChevronsUpDown size={16} strokeWidth={1.8} aria-hidden="true" />
+            </Link>
+          ) : null}
           <ThemeToggle />
           <form action="/auth/logout" method="post">
             <button
