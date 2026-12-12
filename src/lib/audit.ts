@@ -41,6 +41,8 @@ export const ACTION_LABELS: Record<string, string> = {
   "tenant.update": "修改商家資料",
   "tenant.status": "變更商家狀態",
   "entitlement.update": "修改功能授權",
+  "module.register": "新增功能（功能目錄）",
+  "module.update": "修改功能（功能目錄）",
   "invitation.create": "寄出邀請",
   "invitation.resend": "重寄邀請",
   "invitation.revoke": "取消邀請",

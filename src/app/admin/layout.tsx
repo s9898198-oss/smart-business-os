@@ -6,6 +6,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const nav: NavItem[] = [
     { href: "/admin", label: "商家清單", icon: "tenants", exact: true },
     { href: "/admin/tenants/new", label: "新增商家", icon: "add" },
+    { href: "/admin/modules", label: "功能目錄", icon: "grid" },
     { href: "/admin/audit", label: "操作紀錄", icon: "audit" },
   ];
   return (
@@ -16,7 +17,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       navLabel="平台"
       secondary={[{ href: "/account?next=%2Fadmin", label: "帳號安全", icon: "test" }]}
       footerNote={user.email}
-      mobileTabs={[...nav, { href: "/admin/more", label: "更多", icon: "more" }]}
+      mobileTabs={[...nav.slice(0, 3), { href: "/admin/more", label: "更多", icon: "more" }]}
     >
       {children}
     </Shell>

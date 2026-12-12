@@ -13,7 +13,7 @@ export function buildTenantNav(ctx: TenantContext) {
   });
   const isOwnerish = ctx.permissions.has("settings.manage");
   const locked = isOwnerish
-    ? ctx.modules.filter((m) => !usable.includes(m) && !expired.includes(m)).map((m) => ({ label: m.name, note: "未開通" }))
+    ? ctx.modules.filter((m) => !usable.includes(m) && !expired.includes(m) && m.dev_status !== "retired").map((m) => ({ label: m.name, note: "未開通" }))
     : [];
 
   const home: NavItem = { href: base, label: "今日總覽", icon: "home", exact: true };

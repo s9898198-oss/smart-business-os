@@ -8,6 +8,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { writeAudit } from "@/lib/audit";
 import { createInvitation } from "@/lib/invitations";
 import { todayTaipei } from "@/components/ui/misc";
+import { DEV_STATUS, canGrantModule } from "@/lib/module-catalog";
 
 export type AdminState = { error?: string; ok?: string; link?: string; mailed?: boolean; mailError?: string } | undefined;
 
@@ -48,10 +49,11 @@ export async function createTenant(_: AdminState, form: FormData): Promise<Admin
   const industryCustom = parsed.data.industry === "other" ? parsed.data.industryCustom || "" : "";
   if (parsed.data.industry === "other" && !industryCustom) return { error: "選擇「其他」時，請輸入產業名稱" };
   const modules = form.getAll("modules").map(String);
-  const { data: catalog } = await createAdminClient().from("modules").select("key, name, depends_on");
+  const { data: catalog } = await createAdminClient().from("modules").select("key, name, depends_on, dev_status");
   for (const key of modules) {
     const m = catalog?.find((c) => c.key === key);
     if (!m) return { error: "選擇的功能不存在" };
+    if (!canGrantModule(m.dev_status)) return { error: `「${m.name}」還沒上架，不能開通。請先到「功能目錄」把它改成已上架或測試中` };
     for (const dep of m.depends_on as string[]) {
       if (!modules.includes(dep)) return { error: `「${m.name}」需要同時開通「${catalog?.find((c) => c.key === dep)?.name ?? dep}」` };
     }
@@ -97,8 +99,14 @@ export async function updateEntitlement(_: AdminState, form: FormData): Promise<
 
   const supabase = await createClient();
   const { data: before } = await supabase.from("tenant_entitlements").select("status, expires_on, note").eq("tenant_id", tenantId).eq("module_key", moduleKey).maybeSingle();
-  const { data: mod } = await supabase.from("modules").select("name, depends_on").eq("key", moduleKey).single();
+  const { data: mod } = await supabase.from("modules").select("name, depends_on, dev_status").eq("key", moduleKey).single();
   if (!mod) return { error: "功能不存在" };
+
+  if (enabled && !canGrantModule(mod.dev_status)) {
+    // 還沒上架（或已停售）的功能不能「新開」給商家；這家商家以前就有的（續約、改到期日）不受影響
+    const { count } = await supabase.from("entitlement_sources").select("id", { count: "exact", head: true }).eq("tenant_id", tenantId).eq("module_key", moduleKey);
+    if (!before && !count) return { error: `「${mod.name}」${DEV_STATUS[mod.dev_status]?.label ?? "尚未上架"}，不能開通給新的商家。請先到「功能目錄」上架` };
+  }
 
   if (enabled) {
     for (const dep of mod.depends_on as string[]) {
@@ -162,4 +170,69 @@ export async function setTenantStatus(form: FormData) {
     summary: `商家「${before?.name}」${status === "suspended" ? "停用" : "恢復啟用"}`, before: { status: before?.status }, after: { status },
   });
   revalidatePath(`/admin/tenants/${tenantId}`);
+}
+
+// =====================================================================
+// 功能目錄（D-047）：平台先上架功能，才能替商家開通
+// =====================================================================
+export type CatalogState = { ok: boolean; message: string } | undefined;
+
+const moduleInfoSchema = z.object({
+  name: z.string().trim().min(1, "請輸入功能名稱").max(40, "功能名稱最多 40 個字"),
+  description: z.string().trim().max(200, "說明最多 200 個字"),
+  group: z.string().regex(/^[a-z][a-z0-9_]{1,29}$/, "請選擇大分類"),
+  devStatus: z.string().refine((v) => v in DEV_STATUS, "狀態不正確"),
+  stageLabel: z.string().trim().max(20, "預計階段最多 20 個字"),
+});
+
+function readModuleInfo(form: FormData) {
+  return moduleInfoSchema.safeParse({
+    name: String(form.get("name") ?? ""), description: String(form.get("description") ?? ""),
+    group: String(form.get("group") ?? ""), devStatus: String(form.get("devStatus") ?? ""), stageLabel: String(form.get("stageLabel") ?? ""),
+  });
+}
+
+export async function updateModuleInfo(_: CatalogState, form: FormData): Promise<CatalogState> {
+  const user = await requirePlatformAdmin();
+  const key = String(form.get("key") ?? "");
+  const parsed = readModuleInfo(form);
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0].message };
+  const supabase = await createClient();
+  const { data: before } = await supabase.from("modules").select("name, description, group_key, dev_status, stage_label").eq("key", key).maybeSingle();
+  if (!before) return { ok: false, message: "功能不存在" };
+  const d = parsed.data;
+  const { error } = await supabase.rpc("update_module_info", { p_key: key, p_name: d.name, p_description: d.description, p_group: d.group, p_dev_status: d.devStatus, p_stage_label: d.stageLabel });
+  if (error) return { ok: false, message: error.code === "22023" ? "大分類不存在" : "儲存失敗：" + error.message };
+  const statusChanged = before.dev_status !== d.devStatus;
+  await writeAudit({
+    tenantId: null, actorId: user.id, actorEmail: user.email, action: "module.update", targetType: "module", targetId: key,
+    summary: `修改功能「${d.name}」${statusChanged ? `，狀態 ${DEV_STATUS[before.dev_status]?.label ?? before.dev_status} → ${DEV_STATUS[d.devStatus].label}` : ""}`,
+    before, after: { name: d.name, description: d.description, group_key: d.group, dev_status: d.devStatus, stage_label: d.stageLabel },
+  });
+  revalidatePath("/admin/modules");
+  return { ok: true, message: "已儲存" };
+}
+
+export async function registerModule(_: CatalogState, form: FormData): Promise<CatalogState> {
+  const user = await requirePlatformAdmin();
+  const key = String(form.get("key") ?? "").trim().toLowerCase();
+  if (!/^[a-z][a-z0-9_]{1,29}$/.test(key)) return { ok: false, message: "功能代號只能用小寫英文、數字和底線，英文開頭，2～30 個字" };
+  const parsed = readModuleInfo(form);
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0].message };
+  const dependsOn = form.getAll("dependsOn").map(String).filter(Boolean);
+  const roles = form.getAll("roles").map(String).filter((r) => r === "manager" || r === "staff");
+  const d = parsed.data;
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("register_module", {
+    p_key: key, p_name: d.name, p_description: d.description, p_group: d.group, p_dev_status: d.devStatus,
+    p_stage_label: d.stageLabel, p_depends_on: dependsOn, p_roles: roles,
+  });
+  if (error) return { ok: false, message: error.code === "23505" ? "這個功能代號已經存在" : "新增失敗：" + error.message };
+  await writeAudit({
+    tenantId: null, actorId: user.id, actorEmail: user.email, action: "module.register", targetType: "module", targetId: key,
+    summary: `新增功能「${d.name}」（${key}），狀態：${DEV_STATUS[d.devStatus].label}`,
+    after: { key, ...d, depends_on: dependsOn, roles: ["owner", ...roles] },
+  });
+  revalidatePath("/admin/modules");
+  return { ok: true, message: `已新增「${d.name}」` };
 }

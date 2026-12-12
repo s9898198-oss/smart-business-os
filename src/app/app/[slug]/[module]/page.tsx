@@ -4,8 +4,6 @@ import { createClient } from "@/lib/supabase/server";
 import { PageHeader, Panel, Section, EmptyState, formatDate, formatDateTime, todayTaipei } from "@/components/ui/misc";
 import { TestRecordForm } from "./form";
 
-const STAGE: Record<string, string> = { booking: "第三階段", quote: "第五階段", order: "第二階段", line_confirm: "第四階段", social: "第七階段", ai_chat: "第八階段" };
-
 export default async function ModulePage({ params }: { params: Promise<{ slug: string; module: string }> }) {
   const { slug, module } = await params;
   const ctx = await getTenantContext(slug);
@@ -40,7 +38,7 @@ export default async function ModulePage({ params }: { params: Promise<{ slug: s
       {header}
       <Panel className="px-5 py-4 md:px-6">
         <p className="m-0 font-medium">這是空殼頁面</p>
-        <p className="m-0 mt-1 text-[14px] text-subtle-foreground">真正的「{mod.name}」會在{STAGE[module] ?? "後續階段"}開發。第一階段只用來證明：開通才看得到、到期自動關閉、重新開通資料還在。到期日：{formatDate(ent?.expires_on ?? null)}。</p>
+        <p className="m-0 mt-1 text-[14px] text-subtle-foreground">真正的「{mod.name}」會在{mod.stage_label || "後續階段"}開發。第一階段只用來證明：開通才看得到、到期自動關閉、重新開通資料還在。到期日：{formatDate(ent?.expires_on ?? null)}。</p>
       </Panel>
       <Section title="測試資料" aside="驗收用，不是正式資料">
         <Panel>
