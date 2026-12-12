@@ -11,6 +11,7 @@ const PLATFORM_ONLY = new Set(["knowledge"]);
  */
 const LOCKED_PITCH: Record<string, string> = {
   booking: "24 小時開放預約，自選服務與人員，系統自動提醒。",
+  ai_chat: "智慧回覆客人訊息。",
 };
 
 /** 依「商家授權 × 角色權限」組出選單。伺服器端仍會再檢查一次，選單只是體驗。 */
