@@ -81,24 +81,18 @@ export type Stat = { label: string; value: ReactNode; note?: ReactNode; tone?: "
 export function StatStrip({ stats }: { stats: Stat[] }) {
   const color = { warn: "text-warn", danger: "text-danger", ok: "text-ok" };
   const mobileCols = stats.length <= 3 ? stats.length : 2;
+  // 寬的時候一排放完；版面變窄（例如側欄打開、視窗縮小）時自動換行，每格至少 11rem，數字不會擠在一起。
+  // 分隔線用每格右邊、下面各畫一條（box-shadow），外框會把最外圈的線切掉，換行後也不會多出灰塊。
+  // 數字大小跟著格子寬度縮放，金額再長也只會換行，不會疊到隔壁格。
   return (
     <dl
-      className="m-0 grid bg-surface border-y border-hairline md:border md:border-border md:rounded-[20px] overflow-clip [grid-template-columns:repeat(var(--m),minmax(0,1fr))] md:[grid-template-columns:repeat(var(--n),minmax(0,1fr))]"
+      className="m-0 grid bg-surface border-y border-hairline md:border md:border-border md:rounded-[20px] overflow-clip [grid-template-columns:repeat(var(--m),minmax(0,1fr))] md:[grid-template-columns:repeat(auto-fill,minmax(max(11rem,calc(100%/var(--n)_-_1px)),1fr))]"
       style={{ ["--n" as string]: stats.length, ["--m" as string]: mobileCols }}
     >
-      {stats.map((s, i) => (
-        <div
-          key={s.label}
-          className={cn(
-            "flex flex-col gap-1.5 px-5 py-4 md:px-6 md:py-5 border-hairline",
-            "px-4",
-            i % mobileCols !== 0 && "border-l",
-            i >= mobileCols && "border-t md:border-t-0",
-            i > 0 && "md:border-l",
-          )}
-        >
+      {stats.map((s) => (
+        <div key={s.label} className="@container min-w-0 flex flex-col gap-1.5 px-4 py-4 md:px-6 md:py-5 shadow-[1px_0_0_0_var(--color-hairline),0_1px_0_0_var(--color-hairline)]">
           <dt className="text-[12px] text-muted-foreground">{s.label}</dt>
-          <dd className={cn("m-0 text-[26px] md:text-[28px] leading-none font-semibold tracking-[-0.02em] tabular-nums", s.tone && s.value !== 0 ? color[s.tone] : "text-foreground")}>{s.value}</dd>
+          <dd className={cn("m-0 text-[clamp(18px,12cqi,26px)] md:text-[clamp(18px,11cqi,28px)] leading-[1.1] font-semibold tracking-[-0.02em] tabular-nums [overflow-wrap:anywhere]", s.tone && s.value !== 0 ? color[s.tone] : "text-foreground")}>{s.value}</dd>
           {s.note ? <span className="text-[12px] text-muted-foreground">{s.note}</span> : null}
         </div>
       ))}

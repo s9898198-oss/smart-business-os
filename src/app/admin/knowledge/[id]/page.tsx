@@ -1,10 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { downloadLinks } from "@/lib/knowledge/files";
+import { formatBytes } from "@/lib/works/roles";
 import { requirePlatformAdmin } from "@/lib/session";
 import { EmptyState, PageHeader, Panel, Section, Status, Tag, formatDateTime } from "@/components/ui/misc";
 import { ActionForm } from "@/components/ui/action-form";
-import { setKnowledgeStatus } from "../actions";
+import { removeKnowledgeFile, setKnowledgeStatus } from "../actions";
+import { KnowledgeFiles } from "../knowledge-files";
 import { KnowledgeForm } from "../knowledge-form";
 import { ORIGIN_LABEL, STATUS_LABEL, VERIFY_LABEL } from "../labels";
 
@@ -20,12 +24,15 @@ export default async function KnowledgeItemPage({ params }: { params: Promise<{ 
   const { data: isOwner } = await supabase.rpc("is_platform_owner");
   const manage = isOwner === true;
   const { data: k } = await supabase.from("platform_knowledge_items")
-    .select("id, code, title, content, applies_when, rationale, outcome, origin, status, verification, owner_only, tags, sources, confidence, version, legacy_ref, approved_at, created_at, updated_at")
+    .select("id, code, title, content, applies_when, rationale, outcome, origin, status, verification, owner_only, tags, sources, confidence, version, legacy_ref, approved_at, created_at, updated_at, company, category")
     .eq("id", id).maybeSingle();
   if (!k) notFound();
   const { data: versions } = manage
     ? await supabase.from("platform_knowledge_versions").select("version, snapshot, change_reason, created_at").eq("item_id", id).order("version", { ascending: false })
     : { data: [] };
+  // 附件：用登入者的連線讀（RLS：讀得到這條知識才讀得到附件），再發 1 小時的下載連結
+  const { data: files } = await supabase.from("platform_knowledge_files").select("id, name, mime, size_bytes, status, storage_path, created_at, verified_at").eq("item_id", id).is("removed_at", null).order("created_at");
+  const links = await downloadLinks(createAdminClient(), (files ?? []).filter((f) => f.status === "verified"));
   const sources = (k.sources ?? []) as Source[];
   const block = (label: string, text: string) => text ? (
     <div className="grid gap-1"><span className="text-[13px] text-muted-foreground">{label}</span><p className="m-0 whitespace-pre-wrap text-[15px] leading-relaxed">{text}</p></div>
@@ -35,7 +42,7 @@ export default async function KnowledgeItemPage({ params }: { params: Promise<{ 
     <>
       <div className="px-5 md:px-0">
         <PageHeader eyebrow={<Link href={base} className="hover:underline underline-offset-4">企業知識庫</Link>} title={k.title}
-          description={`${k.code ? `${k.code}・` : ""}${ORIGIN_LABEL[k.origin]}・第 ${k.version} 版・更新於 ${formatDateTime(k.updated_at)}${k.legacy_ref ? "・從均祐企業搬過來" : ""}`} />
+          description={`${k.company || "（沒填企業）"}・${k.category || "未分類"}・${k.code ? `${k.code}・` : ""}${ORIGIN_LABEL[k.origin]}・第 ${k.version} 版・更新於 ${formatDateTime(k.updated_at)}${k.legacy_ref ? "・從均祐企業搬過來" : ""}`} />
       </div>
 
       <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_18rem] md:items-start">
@@ -75,13 +82,36 @@ export default async function KnowledgeItemPage({ params }: { params: Promise<{ 
         </Section>
       </div>
 
+      <Section title="附件" aside={(files ?? []).length ? `${(files ?? []).length} 個檔案` : undefined}>
+        <Panel>
+          {!(files ?? []).length ? <EmptyState title="還沒有檔案" body={manage ? "按下面「放檔案」，PDF、Word、圖片、影片都可以。" : "平台負責人放的檔案會出現在這裡。"} /> : (
+            <ul className="m-0 p-0 list-none">
+              {(files ?? []).map((f) => (
+                <li key={f.id} className="border-b border-border last:border-b-0 px-5 md:px-6 py-3 grid gap-1 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
+                  <span className="flex flex-col min-w-0">
+                    {links.get(f.id) ? <a href={links.get(f.id)} className="font-medium underline underline-offset-4 break-all">{f.name}</a> : <span className="font-medium break-all">{f.name}</span>}
+                    <span className="text-[13px] text-muted-foreground">{formatBytes(Number(f.size_bytes))}・{formatDateTime(f.created_at)}</span>
+                  </span>
+                  <span className="flex flex-wrap items-center gap-3 md:justify-end">
+                    {f.status === "verified" ? <Status kind="ok">已核對</Status> : f.status === "mismatch" ? <Status kind="danger">跟原檔對不起來，請再傳一次</Status> : <Status kind="warn">還沒傳完</Status>}
+                    {manage ? <ActionForm action={removeKnowledgeFile} hidden={{ id: f.id, itemId: id }} submit="拿掉" inline /> : null}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {manage ? <div className="px-5 md:px-6 py-4 border-t border-border"><KnowledgeFiles itemId={id} /></div> : null}
+        </Panel>
+        {manage ? <p className="m-0 mt-2 px-5 md:px-0 text-[13px] text-muted-foreground">檔案放在有權限保護的雲端，沒有公開網址；點檔名會下載（連結 1 小時內有效）。「拿掉」不會刪檔。</p> : null}
+      </Section>
+
       {manage ? (
         <>
           <Section title="修改">
             <Panel className="px-5 md:px-6 py-4">
               <details>
                 <summary className="cursor-pointer font-semibold text-[14px]">修改這條知識（舊內容會自動留一版）</summary>
-                <div className="mt-4"><KnowledgeForm k={{ ...k, tags: k.tags as string[] }} /></div>
+                <div className="mt-4"><KnowledgeForm k={{ ...k, tags: k.tags as string[] }} companies={[k.company].filter(Boolean)} /></div>
               </details>
             </Panel>
           </Section>

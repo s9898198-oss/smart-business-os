@@ -5,6 +5,8 @@ import { ArrowUpRight } from "lucide-react";
 import { PageHeader, Panel, Section, Status, StatStrip, formatDate, todayTaipei } from "@/components/ui/misc";
 import { NavIcon } from "@/components/shell";
 import { cn } from "@/lib/cn";
+import { createClient } from "@/lib/supabase/server";
+import { MonthlyNumbers, type Pnl } from "./order/monthly-numbers";
 
 /** 台北日期字串加天數（YYYY-MM-DD） */
 function addDays(ymd: string, days: number) {
@@ -29,9 +31,20 @@ export default async function TenantHome({ params }: { params: Promise<{ slug: s
   const expiredCount = rows.filter(({ e }) => e!.expires_on && e!.expires_on < today).length;
   const soonCount = rows.filter(({ e }) => e!.expires_on && e!.expires_on >= today && e!.expires_on <= soon).length;
 
+  // 本月經營數字（業主 12/13：要出現在今日總覽）：有開「報價與案件」、而且有看營收權限的人才看得到
+  const month = today.slice(0, 7);
+  const canMoney = ctx.activeModules.has("order") && ctx.permissions.has("module.order") && ctx.permissions.has("revenue.manage");
+  const pnl = canMoney ? ((await (await createClient()).rpc("monthly_pnl", { p_tenant: ctx.tenant.id, p_month: `${month}-01` })).data as Pnl[] | null)?.[0] ?? null : null;
+
   return (
     <>
       <div className="px-5 md:px-0"><PageHeader eyebrow={`${dateLabel}・${ctx.tenant.industryName}`} title="今日總覽" /></div>
+
+      {pnl ? (
+        <Section title={`${Number(month.slice(5))} 月經營數字`} aside={<span className="flex gap-3"><Link href={`/app/${slug}/order`} className="underline underline-offset-4">報價與案件</Link><Link href={`/app/${slug}/order/expenses?month=${month}`} className="underline underline-offset-4">公司費用</Link></span>}>
+          <MonthlyNumbers p={pnl} />
+        </Section>
+      ) : null}
 
       <StatStrip stats={[
         { label: "已開通功能", value: rows.length - expiredCount },
@@ -39,15 +52,17 @@ export default async function TenantHome({ params }: { params: Promise<{ slug: s
         { label: "已到期", value: expiredCount, tone: "danger", note: expiredCount ? "請聯絡我們續約" : "目前沒有" },
       ]} />
 
-      <Panel className="px-5 py-4 md:px-6 flex gap-3">
-        <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-muted-foreground" aria-hidden="true" />
-        <div>
-          <p className="m-0 font-medium">營運數字會在對應功能上線後出現在這裡</p>
-          <p className="m-0 mt-1 text-[14px] text-subtle-foreground">
-            目前是第一階段，只完成帳號、權限和功能開通的基礎。今日預約、待確認收款、本月營收這些數字，會在預約（第三階段）、訂單與收款（第二、四階段）完成後顯示真實資料。這裡不會先放假的數字。
-          </p>
-        </div>
-      </Panel>
+      {!pnl ? (
+        <Panel className="px-5 py-4 md:px-6 flex gap-3">
+          <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-muted-foreground" aria-hidden="true" />
+          <div>
+            <p className="m-0 font-medium">營運數字會在對應功能上線後出現在這裡</p>
+            <p className="m-0 mt-1 text-[14px] text-subtle-foreground">
+              目前是第一階段，只完成帳號、權限和功能開通的基礎。今日預約、待確認收款、本月營收這些數字，會在預約（第三階段）、訂單與收款（第二、四階段）完成後顯示真實資料。這裡不會先放假的數字。
+            </p>
+          </div>
+        </Panel>
+      ) : null}
 
       <Section title="已開通的功能" aside={rows.length ? `${rows.length} 項` : undefined}>
         {rows.length === 0 ? (
@@ -72,7 +87,7 @@ export default async function TenantHome({ params }: { params: Promise<{ slug: s
                     </span>
                     <span className="flex flex-col gap-1 min-w-0 flex-1">
                       <span className="font-medium">{m.name}</span>
-                      <span className="text-[13px] text-muted-foreground">{canUse ? "第一階段為空殼頁面" : "你的角色沒有使用權限"}</span>
+                      <span className="text-[13px] text-muted-foreground">{canUse ? "點進去使用" : "你的角色沒有使用權限"}</span>
                       <span className="mt-1">{expired ? <Status kind="warn">已到期 {formatDate(e!.expires_on)}</Status> : <Status kind="muted">到期 {formatDate(e!.expires_on)}</Status>}</span>
                     </span>
                   </Link>
