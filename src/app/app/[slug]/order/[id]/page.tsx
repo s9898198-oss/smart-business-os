@@ -7,7 +7,7 @@ import { Input, Select } from "@/components/ui/field";
 import { ActionForm, L, Textarea } from "@/components/ui/action-form";
 import { describePlan, formatMoney, moneyInputValue, type Billing } from "@/lib/pricing";
 import { addCost, addPayment, cancelOrder, saveDeliverable, setBuyer, setDelivered, setPaymentStatus, updateOrder, voidCost } from "../actions";
-import { ORDER_STATUS, PAYMENT_KIND, PAYMENT_METHOD, PAYMENT_STATUS, dueLabel } from "../labels";
+import { DAY_MODE, ORDER_STATUS, PAYMENT_KIND, PAYMENT_METHOD, PAYMENT_STATUS, dueLabel } from "../labels";
 
 export default async function CasePage({ params }: { params: Promise<{ slug: string; id: string }> }) {
   const { slug, id } = await params;
@@ -16,7 +16,7 @@ export default async function CasePage({ params }: { params: Promise<{ slug: str
   if (!gate.ok) return (<><div className="px-5 md:px-0"><PageHeader eyebrow={gate.ctx.tenant.name} title="案件" /></div><Panel><EmptyState title={gate.title} body={gate.body} /></Panel></>);
   const { ctx } = gate;
   const supabase = await createClient();
-  const { data: o } = await supabase.from("orders").select("id, code, title, status, total, list_total, discount_total, paid_total, signed_on, work_days, due_on, delivered_at, note, quote_id, customer_id, buyer_tenant_id, customers!orders_tenant_id_customer_id_fkey(name)")
+  const { data: o } = await supabase.from("orders").select("id, code, title, status, total, list_total, discount_total, paid_total, signed_on, work_days, day_mode, holidays, prep_r7_on, prep_r3_on, service_months, service_end_on, started_on, started_note, due_on, delivered_at, note, quote_id, customer_id, buyer_tenant_id, customers!orders_tenant_id_customer_id_fkey(name)")
     .eq("tenant_id", ctx.tenant.id).eq("id", id).maybeSingle();
   if (!o) notFound();
   const canConfirm = ctx.permissions.has("payment.confirm");
@@ -26,13 +26,14 @@ export default async function CasePage({ params }: { params: Promise<{ slug: str
     supabase.from("order_deliverables").select("id, label, target_qty, scheduled_qty, done_qty").eq("order_id", id).order("sort_order").order("created_at"),
     supabase.from("payments").select("id, kind, method, amount, status, account_last5, paid_on, note, created_at, confirmed_at").eq("order_id", id).order("created_at"),
     canMoney ? supabase.from("order_costs").select("id, spent_on, category, amount, note, status").eq("order_id", id).order("spent_on") : Promise.resolve({ data: [] }),
-    o.due_on ? supabase.rpc("work_days_left", { p_tenant: ctx.tenant.id, p_due: o.due_on }) : Promise.resolve({ data: null }),
+    o.due_on ? supabase.rpc("prep_days_left", { p_due: o.due_on, p_mode: o.day_mode, p_holidays: o.holidays ?? [] }) : Promise.resolve({ data: null }),
   ]);
   const c = (Array.isArray(o.customers) ? o.customers[0] : o.customers) as { name: string } | null;
   const st = ORDER_STATUS[o.status];
-  const due = dueLabel(left as number | null, o.due_on);
-  const costTotal = (costs ?? []).filter((x) => x.status === "active").reduce((s, x) => s + x.amount, 0);
   const today = todayTaipei();
+  const due = dueLabel(left as number | null, o.due_on, o, today);
+  const costTotal = (costs ?? []).filter((x) => x.status === "active").reduce((s, x) => s + x.amount, 0);
+  const holidays = (o.holidays ?? []) as string[];
   const active = o.status !== "cancelled";
   // 我們公司賣系統給商家：付清後自動開通
   const grantModules = [...new Set((items ?? []).flatMap((it) => (it.modules ?? []) as string[]))];
@@ -59,6 +60,29 @@ export default async function CasePage({ params }: { params: Promise<{ slug: str
         { label: "已收", value: formatMoney(o.paid_total), note: o.total - o.paid_total > 0 ? `還差 ${formatMoney(o.total - o.paid_total)}` : "已付清", tone: o.paid_total >= o.total ? "ok" : undefined },
         ...(canMoney ? [{ label: "成本", value: formatMoney(costTotal) }, { label: "這案毛利", value: formatMoney(o.total - costTotal), tone: (o.total - costTotal < 0 ? "danger" : undefined) as "danger" | undefined }] : []),
       ]} />
+
+      {o.due_on ? (
+        <Section title="準備期與服務期" aside={o.day_mode === "calendar" ? `日曆天・${o.work_days ?? "?"} 天` : `工作天・${o.work_days ?? "?"} 天${holidays.length ? `・扣 ${holidays.length} 天休假` : ""}`}>
+          <Panel className="px-5 md:px-6 py-4">
+            <ol className="m-0 p-0 list-none grid gap-2 md:grid-cols-5 text-[14px]">
+              {[
+                { k: "簽約", d: o.signed_on, on: true },
+                { k: "剩 7 天提醒", d: o.prep_r7_on, on: !!o.prep_r7_on && today >= o.prep_r7_on },
+                { k: "剩 3 天提醒", d: o.prep_r3_on, on: !!o.prep_r3_on && today >= o.prep_r3_on },
+                { k: "準備到期", d: o.due_on, on: today >= o.due_on },
+                { k: o.service_end_on ? `服務到（${o.service_months} 個月）` : "服務期", d: o.service_end_on, on: !!o.service_end_on && today >= o.service_end_on },
+              ].map((x) => (
+                <li key={x.k} className="flex md:flex-col justify-between gap-1 border-b md:border-b-0 border-border pb-2 md:pb-0">
+                  <span className={x.on ? "text-foreground" : "text-muted-foreground"}>{x.k}</span>
+                  <span className="tabular-nums font-medium">{x.d ? formatDate(x.d) : "—"}</span>
+                </li>
+              ))}
+            </ol>
+            {o.started_on ? <p className="m-0 mt-3 text-[13px] text-muted-foreground">{formatDate(o.started_on)} 已開始營運{o.started_note ? `：${o.started_note}` : ""}，不再提醒準備期。</p> : null}
+            {!o.service_end_on ? <p className="m-0 mt-3 text-[13px] text-muted-foreground">填上「服務月數」就會算出服務期到哪一天。</p> : null}
+          </Panel>
+        </Section>
+      ) : null}
 
       <Section title="交付進度" aside="已排程／已完成（發布或交付）">
         <Panel>
@@ -199,8 +223,13 @@ export default async function CasePage({ params }: { params: Promise<{ slug: str
             <div className="grid gap-3 md:grid-cols-4">
               <L label="案件名稱" className="md:col-span-4"><Input name="title" maxLength={80} defaultValue={o.title} /></L>
               <L label="簽約日"><Input name="signedOn" type="date" defaultValue={o.signed_on ?? ""} /></L>
-              <L label="工作天數"><Input name="workDays" inputMode="numeric" defaultValue={o.work_days ?? ""} /></L>
-              <L label="交付期限" hint="有簽約日＋工作天數會自動計算"><Input name="dueOn" type="date" defaultValue={o.due_on ?? ""} /></L>
+              <L label="準備天數"><Input name="workDays" inputMode="numeric" defaultValue={o.work_days ?? ""} /></L>
+              <L label="怎麼算"><Select name="dayMode" defaultValue={o.day_mode}>{Object.entries(DAY_MODE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></L>
+              <L label="準備到期日" hint="有簽約日＋準備天數會自動計算"><Input name="dueOn" type="date" defaultValue={o.due_on ?? ""} /></L>
+              <L label="休假日" className="md:col-span-3" hint="只有「工作天」才扣，用逗號分開"><Input name="holidays" maxLength={1500} defaultValue={holidays.join(", ")} /></L>
+              <L label="服務月數" hint="從準備到期日起算"><Input name="serviceMonths" inputMode="numeric" defaultValue={o.service_months ?? ""} /></L>
+              <L label="實際開始營運日" hint="填了就不再提醒準備期"><Input name="startedOn" type="date" defaultValue={o.started_on ?? ""} /></L>
+              <L label="開始營運的依據" className="md:col-span-3" hint="例：12/02 第一篇已發布"><Input name="startedNote" maxLength={200} defaultValue={o.started_note} /></L>
             </div>
             <L label="備註"><Textarea name="note" maxLength={2000} defaultValue={o.note} /></L>
           </ActionForm>

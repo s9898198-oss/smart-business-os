@@ -7,14 +7,14 @@ import { ActionForm, L } from "@/components/ui/action-form";
 import { formatMoney } from "@/lib/pricing";
 import { cn } from "@/lib/cn";
 import { createManualOrder, createQuote } from "./actions";
-import { ORDER_STATUS, QUOTE_STATUS, dueLabel, progressText, type Deliverable } from "./labels";
+import { DAY_MODE, ORDER_STATUS, QUOTE_STATUS, dueLabel, progressText, type Deliverable } from "./labels";
 
 export default async function OrderPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ tab?: string; month?: string }> }) {
   const { slug } = await params;
   const sp = await searchParams;
   const gate = await moduleGate(slug, "order");
   const base = `/app/${slug}/order`;
-  const header = <div className="px-5 md:px-0"><PageHeader eyebrow={gate.ctx.tenant.name} title="報價與案件" description="報價成交後自動變成案件；也可以直接新增案件。期限從簽約隔天起算工作天。" /></div>;
+  const header = <div className="px-5 md:px-0"><PageHeader eyebrow={gate.ctx.tenant.name} title="報價與案件" description="報價成交後自動變成案件；也可以直接新增案件。準備期從簽約隔天起算，剩 7 天、剩 3 天、到期當天會提醒。" /></div>;
   if (!gate.ok) return (<>{header}<Panel><EmptyState title={gate.title} body={gate.body} /></Panel></>);
   const { ctx } = gate;
   const tab = sp.tab === "quotes" ? "quotes" : sp.tab === "closed" ? "closed" : "cases";
@@ -24,7 +24,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   const supabase = await createClient();
 
   const [{ data: orders }, { data: quotes }, { data: customers }, pnl] = await Promise.all([
-    supabase.from("orders").select("id, code, title, status, total, paid_total, due_on, signed_on, delivered_at, customer_id, customers!orders_tenant_id_customer_id_fkey(name), order_deliverables(label, target_qty, scheduled_qty, done_qty)")
+    supabase.from("orders").select("id, code, title, status, total, paid_total, due_on, signed_on, delivered_at, day_mode, holidays, prep_r7_on, prep_r3_on, started_on, customer_id, customers!orders_tenant_id_customer_id_fkey(name), order_deliverables(label, target_qty, scheduled_qty, done_qty)")
       .eq("tenant_id", ctx.tenant.id).order("due_on", { ascending: true, nullsFirst: false }).limit(300),
     supabase.from("quotes").select("id, code, title, status, total, created_at, customers!quotes_tenant_id_customer_id_fkey(name)").eq("tenant_id", ctx.tenant.id).order("created_at", { ascending: false }).limit(100),
     supabase.from("customers").select("id, name").eq("tenant_id", ctx.tenant.id).eq("status", "active").order("name").limit(500),
@@ -34,11 +34,12 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   const closed = (orders ?? []).filter((o) => o.status === "cancelled" || o.delivered_at);
   const left = new Map<string, number | null>();
   await Promise.all(open.filter((o) => o.due_on).map(async (o) => {
-    const { data } = await supabase.rpc("work_days_left", { p_tenant: ctx.tenant.id, p_due: o.due_on });
+    const { data } = await supabase.rpc("prep_days_left", { p_due: o.due_on, p_mode: o.day_mode, p_holidays: o.holidays ?? [] });
     left.set(o.id, data as number | null);
   }));
-  const overdue = open.filter((o) => (left.get(o.id) ?? 99) < 0).length;
-  const soon = open.filter((o) => { const n = left.get(o.id); return n !== undefined && n !== null && n >= 0 && n <= 5; }).length;
+  const stages = open.map((o) => dueLabel(left.get(o.id), o.due_on, o, today).stage);
+  const count = (k: string) => stages.filter((x) => x === k).length;
+  const overdue = count("overdue"), dueToday = count("today"), r3 = count("r3"), r7 = count("r7");
   const p = (pnl.data as { income: number; cost: number; profit: number; new_orders: number }[] | null)?.[0];
   const prevMonth = (() => { const d = new Date(`${month}-01T00:00:00+08:00`); d.setMonth(d.getMonth() - 1); return d.toISOString().slice(0, 7); })();
   const nextMonth = (() => { const d = new Date(`${month}-15T00:00:00+08:00`); d.setMonth(d.getMonth() + 1); return d.toISOString().slice(0, 7); })();
@@ -61,10 +62,12 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
           ]} />
         </Section>
       ) : null}
-      {overdue || soon ? (
+      {overdue || dueToday || r3 || r7 ? (
         <div className="px-5 md:px-0 flex flex-wrap gap-3 text-[14px]">
-          {overdue ? <Status kind="danger">{overdue} 件已逾期</Status> : null}
-          {soon ? <Status kind="warn">{soon} 件 5 個工作天內到期</Status> : null}
+          {overdue ? <Status kind="danger">{overdue} 件準備期逾期</Status> : null}
+          {dueToday ? <Status kind="danger">{dueToday} 件今天到期</Status> : null}
+          {r3 ? <Status kind="danger">{r3} 件剩 3 天內</Status> : null}
+          {r7 ? <Status kind="warn">{r7} 件剩 7 天內</Status> : null}
         </div>
       ) : null}
 
@@ -83,7 +86,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
               {(tab === "cases" ? open : closed).map((o) => {
                 const c = (Array.isArray(o.customers) ? o.customers[0] : o.customers) as { name: string } | null;
                 const st = ORDER_STATUS[o.status];
-                const due = dueLabel(left.get(o.id), o.due_on);
+                const due = dueLabel(left.get(o.id), o.due_on, o, today);
                 return (
                   <li key={o.id} className="border-b border-border last:border-b-0">
                     <Link href={`${base}/${o.id}`} className="grid gap-1.5 px-5 md:px-6 py-3.5 hover:bg-hover md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
@@ -135,7 +138,10 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
               </L>
               <L label="新客戶名稱" hint="上面沒選才需要填"><Input name="newCustomer" maxLength={80} /></L>
               <L label="簽約日"><Input name="signedOn" type="date" required defaultValue={today} /></L>
-              <L label="工作天數" hint="從簽約隔天起算，跳過六日"><Input name="workDays" inputMode="numeric" defaultValue={25} /></L>
+              <L label="準備天數" hint="從簽約隔天起算"><Input name="workDays" inputMode="numeric" defaultValue={25} /></L>
+              <L label="怎麼算"><Select name="dayMode" defaultValue="business">{Object.entries(DAY_MODE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></L>
+              <L label="服務月數" hint="從準備到期日起算，例：方案三 3"><Input name="serviceMonths" inputMode="numeric" placeholder="3" /></L>
+              <L label="休假日" className="md:col-span-3" hint="只有「工作天」才扣，用逗號或空白分開，例：2026-12-25, 2027-01-01"><Input name="holidays" maxLength={1500} /></L>
               <L label="交付內容" className="md:col-span-2" hint="例：短影音 30、圖文 30（可空白）"><Input name="deliverables" maxLength={300} placeholder="短影音 30、圖文 30" /></L>
             </div>
           </ActionForm>

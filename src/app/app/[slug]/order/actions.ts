@@ -8,6 +8,7 @@ import { writeAudit } from "@/lib/audit";
 import { formatMoney, parseMoney } from "@/lib/pricing";
 import type { FormResult } from "@/components/ui/action-form";
 import { parseDeliverables } from "@/lib/deliverables";
+import { DAY_MODE, parseHolidays, type DayMode } from "./labels";
 
 /**
  * 報價、案件（訂單）、收款、成本的伺服器動作。
@@ -120,6 +121,18 @@ export async function convertQuote(_: FormResult, form: FormData): Promise<FormR
 // ---------------------------------------------------------------------
 // 案件（訂單）
 // ---------------------------------------------------------------------
+/** 準備期設定：日曆天／工作天、休假日（只有工作天才扣）、服務月數 */
+function parsePrep(form: FormData): { ok: true; dayMode: DayMode; holidays: string[]; serviceMonths: number | null } | { ok: false; message: string } {
+  const dayMode = (str(form, "dayMode") || "business") as DayMode;
+  if (!(dayMode in DAY_MODE)) return { ok: false, message: "請選擇工作天或日曆天" };
+  const holidays = parseHolidays(str(form, "holidays"));
+  if (holidays === null) return { ok: false, message: "休假日請用年-月-日，例：2026-12-25, 2027-01-01（最多 120 天）" };
+  const sm = str(form, "serviceMonths");
+  const serviceMonths = sm ? Number(sm) : null;
+  if (serviceMonths !== null && (!Number.isInteger(serviceMonths) || serviceMonths < 1 || serviceMonths > 120)) return { ok: false, message: "服務月數請輸入 1～120" };
+  return { ok: true, dayMode, holidays: dayMode === "business" ? holidays : [], serviceMonths };
+}
+
 export async function createManualOrder(_: FormResult, form: FormData): Promise<FormResult> {
   const { slug, r } = await auth(form, "order.create");
   if (!r.ok) return { ok: false, message: r.message };
@@ -128,7 +141,9 @@ export async function createManualOrder(_: FormResult, form: FormData): Promise<
   const signedOn = str(form, "signedOn");
   if (!isDate(signedOn)) return { ok: false, message: "請選擇簽約日" };
   const workDays = Number(str(form, "workDays") || "25");
-  if (!Number.isInteger(workDays) || workDays < 1 || workDays > 365) return { ok: false, message: "工作天數請輸入 1～365" };
+  if (!Number.isInteger(workDays) || workDays < 1 || workDays > 365) return { ok: false, message: "準備天數請輸入 1～365" };
+  const prep = parsePrep(form);
+  if (!prep.ok) return { ok: false, message: prep.message };
   const deliverables = parseDeliverables(str(form, "deliverables"));
   if (deliverables === null) return { ok: false, message: "交付內容格式：「短影音 30、圖文 30」" };
   const supabase = await createClient();
@@ -143,6 +158,7 @@ export async function createManualOrder(_: FormResult, form: FormData): Promise<
   }
   const { data, error } = await supabase.rpc("create_manual_order", {
     p_customer: customerId, p_title: str(form, "title"), p_amount: amount, p_signed_on: signedOn, p_work_days: workDays, p_deliverables: deliverables,
+    p_day_mode: prep.dayMode, p_holidays: prep.holidays, p_service_months: prep.serviceMonths,
   });
   if (error || !data) return { ok: false, message: dbMessage(error, "新增案件失敗") };
   await audit(r.ctx, "order.create", "order", data as string, `新增案件「${str(form, "title")}」${formatMoney(amount)}`);
@@ -159,11 +175,19 @@ export async function updateOrder(_: FormResult, form: FormData): Promise<FormRe
   const workDaysRaw = str(form, "workDays");
   if ((signedOn && !isDate(signedOn)) || (dueOn && !isDate(dueOn))) return { ok: false, message: "日期格式不正確" };
   const workDays = workDaysRaw ? Number(workDaysRaw) : null;
-  if (workDays !== null && (!Number.isInteger(workDays) || workDays < 1 || workDays > 365)) return { ok: false, message: "工作天數請輸入 1～365" };
+  if (workDays !== null && (!Number.isInteger(workDays) || workDays < 1 || workDays > 365)) return { ok: false, message: "準備天數請輸入 1～365" };
+  const prep = parsePrep(form);
+  if (!prep.ok) return { ok: false, message: prep.message };
+  const startedOn = str(form, "startedOn");
+  if (startedOn && !isDate(startedOn)) return { ok: false, message: "開始營運日格式不正確" };
   const supabase = await createClient();
-  const { data: before } = await supabase.from("orders").select("title, signed_on, work_days, due_on, note").eq("id", id).maybeSingle();
-  // 有簽約日＋工作天數 → 期限由資料庫自動計算；只填期限 → 用手動期限
-  const patch: Record<string, unknown> = { title: str(form, "title").slice(0, 80), note: str(form, "note").slice(0, 2000), signed_on: signedOn || null, work_days: workDays };
+  const { data: before } = await supabase.from("orders").select("title, signed_on, work_days, day_mode, holidays, service_months, started_on, started_note, due_on, note").eq("id", id).maybeSingle();
+  // 有簽約日＋準備天數 → 期限由資料庫自動計算；只填期限 → 用手動期限
+  const patch: Record<string, unknown> = {
+    title: str(form, "title").slice(0, 80), note: str(form, "note").slice(0, 2000), signed_on: signedOn || null, work_days: workDays,
+    day_mode: prep.dayMode, holidays: prep.holidays, service_months: prep.serviceMonths,
+    started_on: startedOn || null, started_note: str(form, "startedNote").slice(0, 200),
+  };
   if (!workDays || !signedOn) patch.due_on = dueOn || null;
   const { data, error } = await supabase.from("orders").update(patch).eq("id", id).eq("tenant_id", r.ctx.tenant.id).select("id");
   if (error || !data?.length) return { ok: false, message: "資料庫拒絕這次修改" };
