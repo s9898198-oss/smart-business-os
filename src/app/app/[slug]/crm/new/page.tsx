@@ -72,11 +72,10 @@ export default async function NewCustomerPage({ params }: { params: Promise<{ sl
         </Section>
 
         {canOrder ? (
-          <Section title="服務內容" aside="選填；有選就會同時建立案件">
+          <Section title="成交" aside="選填；選了服務內容就會同時建立案件">
             <Panel className="px-5 md:px-6 py-5">
               <div className="grid gap-3 md:grid-cols-3">
                 <PlanFields plans={planList.map((p) => ({ id: p.id, label: p.label, amountText: formatMoney(p.amount), amountValue: moneyInputValue(p.amount) }))} />
-                <L label="服務內容" className="md:col-span-2" hint="沒有對應的方案時，寫服務名稱並填金額"><Input name="caseTitle" maxLength={80} placeholder="品牌短影音｜方案三" /></L>
                 <L label="簽約日"><Input name="signedOn" type="date" defaultValue={todayTaipei()} /></L>
               </div>
             </Panel>

@@ -44,7 +44,7 @@ const readCustomer = (f: FormData) => customerSchema.safeParse({
 /**
  * 新增客戶（唯一的建客戶入口）：每一格都選填。
  * 名字沒填就用暱稱 → 電話 → 管道帳號 → 公司代替；地區寫在備註第一行。
- * 有選方案或填了服務內容＋金額 → 同時建立案件（需要開通「報價與案件」）。
+ * 有選服務內容（商品方案）→ 同時建立案件，金額預設方案價格（需要開通「報價與案件」）。
  */
 export async function createCustomer(_: FormResult, form: FormData): Promise<FormResult> {
   const { slug, r } = await auth(form, "crm.customer");
@@ -63,9 +63,9 @@ export async function createCustomer(_: FormResult, form: FormData): Promise<For
 
   // 服務內容：先檢查，避免客戶建好了案件卻失敗
   const planId = str(form, "planId");
-  const caseTitleInput = str(form, "caseTitle");
   const amountInput = str(form, "amount");
-  const wantsCase = !!planId || !!caseTitleInput || !!amountInput;
+  if (amountInput && !planId) return { ok: false, message: "填了成交金額，請也選服務內容" };
+  const wantsCase = !!planId;
   let amountOverride: number | null = null;
   if (amountInput) {
     amountOverride = parseMoney(amountInput);
@@ -76,17 +76,11 @@ export async function createCustomer(_: FormResult, form: FormData): Promise<For
   let casePlan: { title: string; amount: number; deliverables: unknown; serviceMonths: number | null } | null = null;
   if (wantsCase) {
     if (!r.ctx.activeModules.has("order") || !r.ctx.permissions.has("module.order")) return { ok: false, message: "建立案件需要開通「報價與案件」；不選服務內容就可以只建客戶" };
-    if (planId) {
-      const { data: plan } = await supabase.from("price_plans").select("name, amount, service_months, products!inner(name, deliverables)")
-        .eq("tenant_id", r.ctx.tenant.id).eq("id", planId).maybeSingle();
-      if (!plan) return { ok: false, message: "找不到這個方案，請重新整理再選" };
-      const prod = (Array.isArray(plan.products) ? plan.products[0] : plan.products) as { name: string; deliverables: unknown } | null;
-      casePlan = { title: (caseTitleInput || `${prod?.name ?? ""}｜${plan.name}`).slice(0, 80), amount: amountOverride ?? (plan.amount as number), deliverables: prod?.deliverables ?? [], serviceMonths: plan.service_months };
-    } else {
-      if (!caseTitleInput) return { ok: false, message: "請選方案，或寫服務內容" };
-      if (amountOverride === null) return { ok: false, message: "沒有選方案時，請填成交金額" };
-      casePlan = { title: caseTitleInput.slice(0, 80), amount: amountOverride, deliverables: [], serviceMonths: null };
-    }
+    const { data: plan } = await supabase.from("price_plans").select("name, amount, service_months, products!inner(name, deliverables)")
+      .eq("tenant_id", r.ctx.tenant.id).eq("id", planId).maybeSingle();
+    if (!plan) return { ok: false, message: "找不到這個服務內容，請重新整理再選" };
+    const prod = (Array.isArray(plan.products) ? plan.products[0] : plan.products) as { name: string; deliverables: unknown } | null;
+    casePlan = { title: `${prod?.name ?? ""}｜${plan.name}`.slice(0, 80), amount: amountOverride ?? (plan.amount as number), deliverables: prod?.deliverables ?? [], serviceMonths: plan.service_months };
   }
 
   const stageId = str(form, "stageId") || null;
