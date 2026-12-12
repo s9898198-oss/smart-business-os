@@ -12,6 +12,8 @@ execSync(`mkdir -p ${SHOTS}`);
 const results = [];
 const check = (name, cond, extra = "") => { results.push({ name, ok: !!cond, extra }); console.log(`${cond ? "PASS" : "FAIL"}  ${name} ${extra}`); };
 const secrets = {};
+// 功能目錄（D-047）：只有「已上架／測試中」的功能能開給商家。第一階段驗收用的空殼功能在本機標成「測試中」。
+execSync(`psql ${process.env.DB_URL ?? "postgresql://postgres:postgres@127.0.0.1:54322/postgres"} -c "update public.modules set dev_status = 'beta' where key in ('booking','quote','line_confirm') and dev_status in ('planned','developing')"`);
 
 async function latestMailLink(to) {
   for (let i = 0; i < 20; i++) {

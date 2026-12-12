@@ -51,7 +51,7 @@ export function NewTenantForm({ industries, modules }: { industries: { key: stri
       <Panel className="flex flex-col">
         <div className="px-5 md:px-6 pt-5 pb-2">
           <h2 className="m-0 text-[15px] font-semibold">開通功能</h2>
-          <p className="m-0 mt-1 text-[13px] text-muted-foreground">預設開通一年，建立後可以在商家頁面調整到期日。第一階段這些功能都是空殼選單。</p>
+          <p className="m-0 mt-1 text-[13px] text-muted-foreground">預設開通一年，建立後可以在商家頁面調整到期日。這裡只列出「已上架」或「測試中」的功能，其他功能請先到「功能目錄」上架。</p>
         </div>
         <ul className="m-0 p-0 list-none">
           {modules.map((m) => {

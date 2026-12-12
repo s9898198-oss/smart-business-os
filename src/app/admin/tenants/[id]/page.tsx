@@ -20,7 +20,7 @@ export default async function TenantDetail({ params, searchParams }: { params: P
   if (!t) notFound();
 
   const [{ data: modules }, { data: ents }, { data: records }, { data: members }, { data: invites }, { data: sources }] = await Promise.all([
-    supabase.from("modules").select("key, name, depends_on").order("sort_order"),
+    supabase.from("modules").select("key, name, depends_on, dev_status").order("sort_order"),
     supabase.from("tenant_entitlements").select("module_key, status, expires_on, note, updated_at").eq("tenant_id", id),
     supabase.from("module_test_records").select("module_key").eq("tenant_id", id),
     supabase.from("memberships").select("id, status, user_id, roles(name), profiles:user_id(email, full_name)").eq("tenant_id", id),
