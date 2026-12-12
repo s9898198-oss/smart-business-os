@@ -12,14 +12,12 @@ export default async function CrmPage({ params, searchParams }: { params: Promis
   const sp = await searchParams;
   const gate = await moduleGate(slug, "crm");
   const base = `/app/${slug}/crm`;
-  const canStages = gate.ctx.permissions.has("settings.manage");
   const header = (
     <div className="px-5 md:px-0">
       <PageHeader eyebrow={gate.ctx.tenant.name} title="客戶" description="一位客人可以綁多個管道；暱稱一樣也不會被自動合併。"
         actions={gate.ok ? (
           <span className="flex flex-wrap gap-2">
             <Link href={`${base}/inbox`} className="md:hidden inline-flex items-center h-10 px-4 rounded-[12px] border border-border bg-surface text-[14px] font-semibold hover:bg-hover">粉專訊息</Link>
-            {canStages ? <Link href={`${base}/stages`} className="inline-flex items-center h-10 px-4 rounded-[12px] border border-border bg-surface text-[14px] font-semibold hover:bg-hover">銷售階段設定</Link> : null}
           </span>
         ) : undefined} />
     </div>
