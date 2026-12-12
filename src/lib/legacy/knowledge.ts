@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { LEGACY_COMPANY, categoryFromTags } from "@/lib/knowledge/categories";
 
 /**
  * 均祐企業的知識 → BOS 總平台「企業知識庫」（scripts/migrate/export_knowledge.py 匯出的檔案）。平台層資料，沒有商家之分。
@@ -55,6 +56,7 @@ export async function importKnowledge(admin: SupabaseClient, userId: string, fil
     const row = must(await admin.from("platform_knowledge_items").insert({
       code: k.code, title: k.title, content: k.content, applies_when: k.applies_when, rationale: k.rationale, outcome: k.outcome,
       origin: k.origin, status: k.status, verification: k.verification, owner_only: k.owner_only, tags: [...new Set(k.tags)], sources: k.sources,
+      company: LEGACY_COMPANY, category: categoryFromTags(k.tags),
       confidence: k.confidence, version: current, legacy_ref: k.ref, created_by: userId, updated_by: userId,
       approved_at: k.status === "active" ? (when(k.approved_at) ?? created) : when(k.approved_at), created_at: created, updated_at: when(k.updated_at) ?? created,
     }).select("id").single()) as { id: string };

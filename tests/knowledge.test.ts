@@ -4,8 +4,12 @@
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { admin, makeUser, roleId, signIn, uniq } from "./helpers";
+import { admin, anon, makeUser, roleId, signIn, uniq } from "./helpers";
+const anonStorage = () => anon().storage.from("knowledge");
 import { importKnowledge, knowledgeFile, type KnowledgeFile } from "@/lib/legacy/knowledge";
+import { prepareFiles, verifyFiles, downloadLinks, KN_BUCKET } from "@/lib/knowledge/files";
+import { categoryFromTags } from "@/lib/knowledge/categories";
+import { createHash } from "node:crypto";
 
 let pOwner: SupabaseClient, pAdmin: SupabaseClient, merchant: SupabaseClient, merchantStaff: SupabaseClient;
 let uOwner: string, uAdmin: string, uMerchant: string;
@@ -41,7 +45,7 @@ describe("誰看得到", () => {
     const { data: one } = await pOwner.from("platform_knowledge_items").select("id").eq("title", T("公開規則")).single();
     for (const db of [pAdmin, merchant]) {
       expect((await db.from("platform_knowledge_items").update({ title: "偷改" }).eq("id", one!.id).select("id")).data ?? []).toEqual([]);
-      expect((await db.rpc("update_platform_knowledge", { p_id: one!.id, p_title: "偷改", p_content: "x", p_applies_when: "", p_rationale: "", p_outcome: "", p_tags: [], p_origin: "user_decision", p_verification: "unverified", p_owner_only: false, p_reason: "" })).error).not.toBeNull();
+      expect((await db.rpc("update_platform_knowledge", { p_id: one!.id, p_title: "偷改", p_content: "x", p_applies_when: "", p_rationale: "", p_outcome: "", p_tags: [], p_origin: "user_decision", p_verification: "unverified", p_owner_only: false, p_reason: "", p_company: "", p_category: "" })).error).not.toBeNull();
     }
     expect((await pOwner.from("platform_knowledge_items").update({ version: 99 } as never).eq("id", one!.id).select("id")).error).not.toBeNull();
     expect((await pOwner.from("platform_knowledge_items").update({ legacy_ref: "x" } as never).eq("id", one!.id).select("id")).error).not.toBeNull();
@@ -54,9 +58,10 @@ describe("版本", () => {
   it("改內容 → 舊內容留成一版、版本號 +1、記下為什麼改；只改狀態不算新版本；確認生效會記時間；歷史只有平台負責人看得到", async () => {
     const { data: k } = await add(pOwner, uOwner, { title: T("交付規則"), content: "每月交 30 則", status: "draft", tags: ["交付"] });
     const { data: v, error } = await pOwner.rpc("update_platform_knowledge", { p_id: k!.id, p_title: T("交付規則"), p_content: "每月交 30 則，影音和圖文各半", p_applies_when: "", p_rationale: "",
-      p_outcome: "", p_tags: ["交付", "合約"], p_origin: "user_decision", p_verification: "verified", p_owner_only: false, p_reason: "客人問清楚了" });
+      p_outcome: "", p_tags: ["交付", "合約"], p_origin: "user_decision", p_verification: "verified", p_owner_only: false, p_reason: "客人問清楚了", p_company: "均祐企業", p_category: "交付" });
     expect(error).toBeNull();
     expect(v).toBe(2);
+    expect((await pOwner.from("platform_knowledge_items").select("company, category").eq("id", k!.id).single()).data).toEqual({ company: "均祐企業", category: "交付" });
     const { data: hist } = await pOwner.from("platform_knowledge_versions").select("version, snapshot, change_reason").eq("item_id", k!.id);
     expect(hist).toEqual([{ version: 1, snapshot: expect.objectContaining({ content: "每月交 30 則", tags: ["交付"] }), change_reason: "客人問清楚了" }]);
     await pOwner.from("platform_knowledge_items").update({ status: "active", updated_by: uOwner }).eq("id", k!.id);
@@ -101,6 +106,8 @@ describe("均祐企業知識匯入", () => {
     expect((await byRef("k3", "version")).data).toEqual({ version: 3 });
     const { data: k1 } = await byRef("k1", "id, version, code, approved_at, created_at, tags") as unknown as { data: { id: string; version: number; code: string; created_at: string; tags: string[] } };
     expect(k1).toMatchObject({ version: 2, code: "KN-PRICING-001", tags: ["定價", "話術"] });
+    expect((await byRef("k1", "company, category")).data).toEqual({ company: "均祐企業", category: "定價" });
+    expect((await byRef("k3", "company, category")).data).toEqual({ company: "均祐企業", category: "新事業" });
     expect(new Date(k1.created_at).toISOString()).toBe("2026-12-04T02:00:00.000Z");
     const { data: k2 } = await byRef("k2", "id, approved_at, version") as unknown as { data: { id: string; approved_at: string | null; version: number } };
     expect(k2.approved_at).not.toBeNull();
@@ -115,7 +122,7 @@ describe("均祐企業知識匯入", () => {
   it("再匯一次不重複；在 BOS 改過的不會被蓋掉", async () => {
     const { data: k1 } = await byRef("k1", "id") as unknown as { data: { id: string } };
     await pOwner.rpc("update_platform_knowledge", { p_id: k1.id, p_title: "三方案價格（未稅，BOS 改過）", p_content: "新內容", p_applies_when: "", p_rationale: "", p_outcome: "",
-      p_tags: ["定價"], p_origin: "user_decision", p_verification: "verified", p_owner_only: false, p_reason: "測試" });
+      p_tags: ["定價"], p_origin: "user_decision", p_verification: "verified", p_owner_only: false, p_reason: "測試", p_company: "均祐企業", p_category: "定價" });
     const again = await importKnowledge(admin, uOwner, file(), false);
     expect(again).toMatchObject({ added: 0, existed: 3, bos: { items: 3 } });
     expect((await admin.from("platform_knowledge_items").select("title, version").eq("id", k1.id).single()).data).toEqual({ title: "三方案價格（未稅，BOS 改過）", version: 3 });
@@ -128,5 +135,66 @@ describe("均祐企業知識匯入", () => {
     const bad2 = JSON.parse(JSON.stringify(file()));
     bad2.items[0].origin = "hack";
     expect(knowledgeFile.safeParse(bad2).success).toBe(false);
+  });
+});
+
+describe("分類與哪個企業的（業主 12/13）", () => {
+  it("分類從標籤挑最具代表性的；挑不到就是未分類", () => {
+    expect(categoryFromTags(["話術", "定價"])).toBe("定價");
+    expect(categoryFromTags(["風險"])).toBe("風險");
+    expect(categoryFromTags(["美業"])).toBe("");
+  });
+  it("只改企業、分類不算改內容，不會多一版；其他平台管理員、商家改不了", async () => {
+    const { data: k } = await add(pOwner, uOwner, { title: T("分類測試"), status: "active", company: "玩具店", category: "話術" });
+    expect((await pOwner.from("platform_knowledge_items").update({ category: "定價", updated_by: uOwner }).eq("id", k!.id).select("version, company, category")).data).toEqual([{ version: 1, company: "玩具店", category: "定價" }]);
+    for (const db of [pAdmin, merchant]) expect((await db.from("platform_knowledge_items").update({ company: "偷改" }).eq("id", k!.id).select("id")).data ?? []).toEqual([]);
+  });
+});
+
+describe("附件（業主 12/13：企業知識庫要能放檔案）", () => {
+  const bytes = Buffer.from("示範用的價格表 PDF（假資料）" + uniq("x"));
+  const sha = createHash("sha256").update(bytes).digest("hex");
+  let open_: string, secret: string;
+  beforeAll(async () => {
+    open_ = (await add(pOwner, uOwner, { title: T("附件公開"), status: "active" })).data!.id;
+    secret = (await add(pOwner, uOwner, { title: T("附件機密"), status: "active", owner_only: true })).data!.id;
+  });
+
+  it("建好待上傳紀錄 → 直接傳到私有空間 → 伺服器重算 SHA-256 一致才算已核對；一樣的檔案再傳會略過", async () => {
+    for (const item of [open_, secret]) {
+      const prep = await prepareFiles(admin, item, uOwner, [{ name: "價格表.pdf", size: bytes.length, sha256: sha, mime: "application/pdf" }]);
+      expect(prep.uploads.length).toBe(1);
+      expect(prep.uploads[0].path).not.toMatch(/價格表/);   // 儲存路徑不用中文檔名
+      expect((await anonStorage().uploadToSignedUrl(prep.uploads[0].path, prep.uploads[0].token, bytes, { contentType: "application/pdf" })).error).toBeNull();
+      expect(await verifyFiles(admin, item, [prep.uploads[0].id])).toEqual([{ id: prep.uploads[0].id, name: "價格表.pdf", result: "verified" }]);
+    }
+    const again = await prepareFiles(admin, open_, uOwner, [{ name: "價格表.pdf", size: bytes.length, sha256: sha, mime: "application/pdf" }]);
+    expect(again).toEqual({ skipped: ["價格表.pdf"], uploads: [] });
+  });
+
+  it("傳上去的內容跟說好的不一樣 → 標「對不起來」；沒傳的 → 還沒傳完", async () => {
+    const fake = createHash("sha256").update("別的內容").digest("hex");
+    const prep = await prepareFiles(admin, open_, uOwner, [{ name: "被換掉.pdf", size: bytes.length, sha256: fake, mime: "application/pdf" }, { name: "沒傳.pdf", size: 3, sha256: fake.replace(/^./, "0"), mime: "application/pdf" }]);
+    await anonStorage().uploadToSignedUrl(prep.uploads[0].path, prep.uploads[0].token, bytes, { contentType: "application/pdf" });
+    const r = await verifyFiles(admin, open_, prep.uploads.map((u) => u.id));
+    expect(r.map((x) => x.result).sort()).toEqual(["mismatch", "missing"]);
+  });
+
+  it("誰看得到附件：平台負責人全部；其他平台管理員只有生效、不是機密的；商家看不到；登入者不能自己新增或改狀態；沒有公開網址", async () => {
+    const names = async (db: SupabaseClient, item: string) => ((await db.from("platform_knowledge_files").select("name").eq("item_id", item).eq("status", "verified")).data ?? []).map((x) => x.name);
+    expect(await names(pOwner, secret)).toEqual(["價格表.pdf"]);
+    expect(await names(pAdmin, open_)).toEqual(["價格表.pdf"]);
+    expect(await names(pAdmin, secret)).toEqual([]);
+    expect(await names(merchant, open_)).toEqual([]);
+    expect(await names(merchantStaff, open_)).toEqual([]);
+    expect((await pOwner.from("platform_knowledge_files").insert({ item_id: open_, name: "x", size_bytes: 1, sha256: sha, storage_path: uniq("p") })).error).not.toBeNull();
+    expect((await pOwner.from("platform_knowledge_files").update({ status: "verified" }).eq("item_id", open_).select("id")).data ?? []).toEqual([]);
+    const { data: f } = await admin.from("platform_knowledge_files").select("id, name, storage_path").eq("item_id", open_).eq("status", "verified").single();
+    expect((await anonStorage().download(f!.storage_path)).error).not.toBeNull();
+    expect((await merchant.storage.from(KN_BUCKET).download(f!.storage_path)).error).not.toBeNull();
+    const link = (await downloadLinks(admin, [f!])).get(f!.id)!;
+    const res = await fetch(link);
+    expect(res.status).toBe(200);
+    expect(Buffer.from(await res.arrayBuffer()).equals(bytes)).toBe(true);
   });
 });

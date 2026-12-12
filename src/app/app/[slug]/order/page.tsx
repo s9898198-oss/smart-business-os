@@ -1,14 +1,15 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { moduleGate } from "@/lib/module-gate";
-import { EmptyState, PageHeader, Panel, Section, StatStrip, Status, formatDate, formatDateTime, todayTaipei } from "@/components/ui/misc";
+import { EmptyState, PageHeader, Panel, Section, Status, formatDate, todayTaipei } from "@/components/ui/misc";
 import { Input, Select } from "@/components/ui/field";
 import { ActionForm, L } from "@/components/ui/action-form";
 import { formatMoney } from "@/lib/pricing";
 import { cn } from "@/lib/cn";
 import { createManualOrder, createQuote } from "./actions";
-import { DAY_MODE, ORDER_STATUS, QUOTE_STATUS, dueLabel, progressText, type Deliverable } from "./labels";
+import { DAY_MODE, ORDER_STATUS, QUOTE_STATUS, dueLabel, type Deliverable } from "./labels";
 import { loadCaseSocial } from "@/lib/social/case-posts";
+import { MonthlyNumbers, type Pnl } from "./monthly-numbers";
 
 export default async function OrderPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ tab?: string; month?: string }> }) {
   const { slug } = await params;
@@ -44,7 +45,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   const stages = open.map((o) => dueLabel(left.get(o.id), o.due_on, o, today).stage);
   const count = (k: string) => stages.filter((x) => x === k).length;
   const overdue = count("overdue"), dueToday = count("today"), r3 = count("r3"), r7 = count("r7");
-  const p = (pnl.data as { income: number; cost: number; profit: number; new_orders: number; company: number }[] | null)?.[0];
+  const p = (pnl.data as Pnl[] | null)?.[0];
   const prevMonth = (() => { const d = new Date(`${month}-01T00:00:00+08:00`); d.setMonth(d.getMonth() - 1); return d.toISOString().slice(0, 7); })();
   const nextMonth = (() => { const d = new Date(`${month}-15T00:00:00+08:00`); d.setMonth(d.getMonth() + 1); return d.toISOString().slice(0, 7); })();
   const tabLink = (key: string, label: string, n: number) => (
@@ -58,13 +59,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
       {header}
       {canMoney && p ? (
         <Section title={`${Number(month.slice(5))} 月經營數字`} aside={<span className="flex gap-3"><Link href={`${base}/expenses?month=${month}`} className="underline underline-offset-4">公司費用</Link><Link href={`${base}/shares?month=${month}`} className="underline underline-offset-4">分潤報表</Link><Link href={`${base}?month=${prevMonth}&tab=${tab}`} className="underline underline-offset-4">上個月</Link>{month < today.slice(0, 7) ? <Link href={`${base}?month=${nextMonth}&tab=${tab}`} className="underline underline-offset-4">下個月</Link> : null}</span>}>
-          <StatStrip stats={[
-            { label: "收入（確認入帳）", value: formatMoney(p.income) },
-            { label: "案件成本", value: formatMoney(p.cost) },
-            { label: "公司費用", value: formatMoney(p.company ?? 0) },
-            { label: "利潤", value: formatMoney(p.profit), tone: p.profit < 0 ? "danger" : undefined },
-            { label: "新案件", value: p.new_orders },
-          ]} />
+          <MonthlyNumbers p={p} />
         </Section>
       ) : null}
       {overdue || dueToday || r3 || r7 ? (
@@ -97,18 +92,16 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
                     <Link href={`${base}/${o.id}`} className="grid gap-1.5 px-5 md:px-6 py-3.5 hover:bg-hover md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
                       <span className="flex flex-col gap-0.5 min-w-0">
                         <span className="font-medium">{o.title || o.code}<span className="text-muted-foreground font-normal">・{c?.name}</span></span>
-                        <span className="text-[13px] text-muted-foreground">{progressText(o.order_deliverables as Deliverable[]) || o.code}</span>
-                        {social.get(o.id) ? (() => {
-                          const so = social.get(o.id)!;
-                          return (
-                            <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px] text-muted-foreground">
-                              <span>社群：已發布 {so.alert.published}・已排 {so.alert.planned}{so.target ? `／${so.target}` : ""}{so.next?.scheduled_at ? `・下一篇 ${formatDateTime(so.next.scheduled_at).slice(5)}` : "・沒有待發的"}{so.alert.lastAt ? `・排到 ${formatDate(so.alert.lastAt).slice(5)}` : ""}</span>
-                              {so.alert.beyond ? <Status kind="danger">{so.alert.beyond} 篇超過服務期</Status> : null}
-                              {so.alert.shortfall ? <Status kind="danger">還差 {so.alert.shortfall} 篇</Status> : null}
-                              {so.alert.failed ? <Status kind="danger">{so.alert.failed} 篇失敗</Status> : null}
-                            </span>
-                          );
-                        })() : null}
+                        {/* 業主 12/13：這一行只放短影音發了幾篇、圖文發了幾篇、幾號合作截止 */}
+                        <span className="text-[13px] text-muted-foreground">
+                          {[...((o.order_deliverables ?? []) as Deliverable[]).map((d) => `${d.label} 已發 ${d.done_qty}／${d.target_qty}`), o.service_end_on ? `${formatDate(o.service_end_on)} 合作截止` : ""].filter(Boolean).join("・") || o.code}
+                        </span>
+                        {social.get(o.id)?.alert.beyond || social.get(o.id)?.alert.failed ? (
+                          <span className="flex flex-wrap gap-x-3 gap-y-0.5">
+                            {social.get(o.id)!.alert.beyond ? <Status kind="danger">{social.get(o.id)!.alert.beyond} 篇排到合作截止之後</Status> : null}
+                            {social.get(o.id)!.alert.failed ? <Status kind="danger">{social.get(o.id)!.alert.failed} 篇發布失敗</Status> : null}
+                          </span>
+                        ) : null}
                       </span>
                       <span className="flex flex-wrap items-center gap-x-4 gap-y-1 md:justify-end">
                         {o.delivered_at ? <Status kind="ok">已結案</Status> : o.status === "cancelled" ? null : <Status kind={due.tone}>{due.text}</Status>}
