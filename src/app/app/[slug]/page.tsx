@@ -38,9 +38,28 @@ export default async function TenantHome({ params }: { params: Promise<{ slug: s
   const canMoney = ctx.activeModules.has("order") && ctx.permissions.has("module.order") && ctx.permissions.has("revenue.manage");
   const pnl = canMoney ? ((await (await createClient()).rpc("monthly_pnl", { p_tenant: ctx.tenant.id, p_month: `${month}-01` })).data as Pnl[] | null)?.[0] ?? null : null;
 
+  // 待處理（業主 12/13：從總覽點待處理 → 直接看到那些項目，處理完一鍵回來）
+  const db = await createClient();
+  const canOrders = ctx.activeModules.has("order") && ctx.permissions.has("module.order");
+  const canCrm = ctx.activeModules.has("crm") && ctx.permissions.has("module.crm");
+  const [unpaidRes, followRes] = await Promise.all([
+    canOrders ? db.from("orders").select("id", { count: "exact", head: true }).eq("tenant_id", ctx.tenant.id).in("status", ["pending", "partial"]).is("delivered_at", null) : null,
+    canCrm ? db.from("follow_up_tasks").select("id", { count: "exact", head: true }).eq("tenant_id", ctx.tenant.id).eq("status", "open").lte("due_on", today) : null,
+  ]);
+  const todos = [
+    ...(unpaidRes ? [{ label: "待收款案件", value: `${unpaidRes.count ?? 0} 件`, note: unpaidRes.count ? "還沒收齊款" : "都收齊了", href: `/app/${slug}/order?todo=unpaid`, tone: unpaidRes.count ? ("warn" as const) : undefined }] : []),
+    ...(followRes ? [{ label: "今天要追蹤", value: `${followRes.count ?? 0} 位`, note: followRes.count ? "含逾期" : "目前沒有", href: `/app/${slug}/crm?todo=followup`, tone: followRes.count ? ("warn" as const) : undefined }] : []),
+  ];
+
   return (
     <>
       <div className="px-5 md:px-0"><PageHeader eyebrow={`${dateLabel}・${ctx.tenant.industryName}`} title="今日總覽" /></div>
+
+      {todos.length ? (
+        <Section title="待處理">
+          <StatStrip stats={todos} />
+        </Section>
+      ) : null}
 
       {pnl ? (
         <Section title={`${Number(month.slice(5))} 月經營數字`} aside={<span className="flex gap-3"><Link href={`/app/${slug}/order/numbers`} className="underline underline-offset-4">看明細與算法</Link><Link href={`/app/${slug}/order/numbers?month=${prevMonth}`} className="underline underline-offset-4">上個月</Link></span>}>

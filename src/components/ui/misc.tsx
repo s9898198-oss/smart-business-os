@@ -9,10 +9,9 @@ import { BackLink } from "./back";
  * 有上一頁就回上一頁（按鈕寫那一頁的名字），直接開網址時回到 back.href。
  */
 export function PageHeader({ eyebrow, title, description, actions, back }: { eyebrow?: ReactNode; title: string; description?: ReactNode; actions?: ReactNode; back?: { href: string; label: string } }) {
-  return (
+  const head = (
     <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
       <div className="flex flex-col gap-1 min-w-0">
-        {back ? <BackLink href={back.href} label={back.label} /> : null}
         {eyebrow ? <span className="text-[12px] text-muted-foreground">{eyebrow}</span> : null}
         <h1 className="m-0 text-[22px] md:text-[24px] leading-tight font-semibold tracking-[-0.02em]">{title}</h1>
         {description ? <p className="m-0 mt-0.5 text-[14px] text-subtle-foreground max-w-[60ch]">{description}</p> : null}
@@ -20,9 +19,34 @@ export function PageHeader({ eyebrow, title, description, actions, back }: { eye
       {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
     </header>
   );
+  if (!back) return head;
+  // 返回鍵獨立一行放在標題上方（左上角），寬度不受標題長短影響
+  return (
+    <div className="flex flex-col gap-1">
+      <BackLink href={back.href} label={back.label} />
+      {head}
+    </div>
+  );
 }
 
-export function Section({ title, aside, children, className, id }: { title: string; aside?: ReactNode; children: ReactNode; className?: string; id?: string }) {
+/**
+ * 一個區塊（小標題＋內容）。fold：少用的內容（歷史紀錄、進階設定）預設收起來，點標題才展開，讓這一頁先看到要處理的事。
+ */
+export function Section({ title, aside, children, className, id, fold }: { title: string; aside?: ReactNode; children: ReactNode; className?: string; id?: string; fold?: boolean }) {
+  if (fold) {
+    return (
+      <details id={id} className={cn("group/fold flex flex-col", id && "scroll-mt-20", className)}>
+        <summary className="list-none [&::-webkit-details-marker]:hidden cursor-pointer select-none flex items-center justify-between gap-3 px-5 md:px-0 min-h-11 rounded-[10px] focus-ring">
+          <span className="flex items-center gap-1.5 text-[14px] font-semibold tracking-[-0.005em]">
+            <ChevronRight size={16} className="shrink-0 text-muted-foreground transition-transform group-open/fold:rotate-90" aria-hidden="true" />
+            {title}
+          </span>
+          {aside ? <span className="text-[12px] text-muted-foreground text-right">{aside}</span> : null}
+        </summary>
+        <div className="mt-3 flex flex-col gap-3">{children}</div>
+      </details>
+    );
+  }
   return (
     <section id={id} className={cn("flex flex-col gap-3", id && "scroll-mt-20", className)}>
       <div className="flex items-baseline justify-between gap-3 px-5 md:px-0">

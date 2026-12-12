@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronLeft } from "lucide-react";
 
 /**
@@ -119,24 +119,51 @@ export function BackLink({ href, label }: { href: string; label: string }) {
 
   const to = prev?.url ?? href;
   const name = prev ? (prev.title ?? "上一頁") : label;
+  // 往下滑、標題旁的返回鍵看不到時，左上角浮出同一個返回鍵（長頁面也一鍵回去）
+  const ref = useRef<HTMLAnchorElement>(null);
+  const [floating, setFloating] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(([e]) => setFloating(!e.isIntersecting && e.boundingClientRect.top < 0), { rootMargin: "-64px 0px 0px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  const onClick = (e: React.MouseEvent) => {
+    if (!prev || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    // 上一筆就是要回去的頁：用瀏覽器的上一頁（保留原本的篩選和捲動位置）；中間有同一頁換篩選的紀錄就直接開那一頁（網址裡帶著篩選）
+    const list = read();
+    const idx = list.map((x) => x.url).lastIndexOf(prev.url);
+    if (idx === list.length - 2 && window.history.length > 1) router.back();
+    else router.push(prev.url);
+  };
+  const text = `返回${name}`;
   return (
-    <Link
-      href={to}
-      data-back=""
-      onClick={(e) => {
-        if (!prev || e.metaKey || e.ctrlKey || e.shiftKey) return;
-        e.preventDefault();
-        // 上一筆就是要回去的頁：用瀏覽器的上一頁（保留原本捲動位置）；中間有同一頁換篩選的紀錄就直接開那一頁
-        const list = read();
-        const idx = list.map((x) => x.url).lastIndexOf(prev.url);
-        if (idx === list.length - 2 && window.history.length > 1) router.back();
-        else router.push(prev.url);
-      }}
-      className="self-start -ml-2 inline-flex items-center gap-1 h-11 md:h-9 pl-1.5 pr-3.5 rounded-full text-[15px] md:text-[14px] text-foreground hover:bg-hover active:bg-hover focus-ring state-transition max-w-full"
-      aria-label={`返回${name}`}
-    >
-      <ChevronLeft size={20} strokeWidth={2} className="shrink-0" aria-hidden="true" />
-      <span className="truncate">{name}</span>
-    </Link>
+    <>
+      <Link
+        ref={ref}
+        href={to}
+        data-back=""
+        onClick={onClick}
+        className="self-start -ml-2 inline-flex items-center gap-1 min-h-11 md:min-h-9 py-1 pl-1.5 pr-3.5 rounded-[18px] text-[15px] md:text-[14px] text-foreground hover:bg-hover active:bg-hover focus-ring state-transition max-w-full"
+        aria-label={text}
+      >
+        <ChevronLeft size={20} strokeWidth={2} className="shrink-0" aria-hidden="true" />
+        <span className="line-clamp-2">{text}</span>
+      </Link>
+      <Link
+        href={to}
+        data-back=""
+        onClick={onClick}
+        tabIndex={floating ? 0 : -1}
+        aria-hidden={!floating}
+        className={`fixed z-20 left-3 md:left-[272px] top-[calc(env(safe-area-inset-top)+60px)] md:top-4 inline-flex items-center gap-1 h-11 md:h-10 pl-2 pr-4 max-w-[calc(100vw-24px)] md:max-w-[420px] rounded-full bg-surface/90 backdrop-blur-xl border border-border shadow-[0_6px_24px_-8px_rgba(0,0,0,0.25)] text-[15px] md:text-[14px] font-medium text-foreground focus-ring transition-[opacity,transform] duration-200 ${floating ? "opacity-100 translate-y-0" : "opacity-0 -translate-y-2 pointer-events-none"}`}
+        aria-label={text}
+      >
+        <ChevronLeft size={20} strokeWidth={2} className="shrink-0" aria-hidden="true" />
+        <span className="truncate">{text}</span>
+      </Link>
+    </>
   );
 }

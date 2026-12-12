@@ -305,7 +305,7 @@ export default async function CasePage({ params }: { params: Promise<{ slug: str
       ) : null}
 
       {showGrant ? (
-        <Section title="付清後開通功能" aside="收款全部確認入帳後，自動開通給指定的商家">
+        <Section fold title="付清後開通功能" aside="收款全部確認入帳後，自動開通給指定的商家">
           <Panel className="px-5 md:px-6 py-5 flex flex-col gap-4">
             <p className="m-0 text-[14px]">會開通：{grantModules.map((k) => modName.get(k) ?? k).join("、")}</p>
             {(grants ?? []).length ? (
@@ -332,7 +332,7 @@ export default async function CasePage({ params }: { params: Promise<{ slug: str
         </Section>
       ) : null}
 
-      <Section title="成交內容" aside="成交當下的價格，之後改價不影響">
+      <Section fold title="成交內容" aside="成交當下的價格，之後改價不影響">
         <Panel>
           <ul className="m-0 p-0 list-none">
             {(items ?? []).map((it) => (
@@ -345,7 +345,7 @@ export default async function CasePage({ params }: { params: Promise<{ slug: str
         </Panel>
       </Section>
 
-      <Section title="案件資訊">
+      <Section fold title="編輯案件資訊、結案或取消">
         <Panel className="px-5 md:px-6 py-5">
           <ActionForm action={updateOrder} hidden={{ slug, id }} submit="儲存">
             <div className="grid gap-3 md:grid-cols-4">

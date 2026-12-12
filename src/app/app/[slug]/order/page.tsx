@@ -11,12 +11,16 @@ import { DAY_MODE, ORDER_STATUS, QUOTE_STATUS, dueLabel, type Deliverable } from
 import { loadCaseSocial } from "@/lib/social/case-posts";
 import { casesByMonth, taipeiDay } from "@/lib/finance/month-detail";
 
-export default async function OrderPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ tab?: string; month?: string }> }) {
+export default async function OrderPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ tab?: string; month?: string; todo?: string }> }) {
   const { slug } = await params;
   const sp = await searchParams;
   const gate = await moduleGate(slug, "order");
   const base = `/app/${slug}/order`;
-  const header = <div className="px-5 md:px-0"><PageHeader eyebrow={gate.ctx.tenant.name} title="報價與案件" description="報價成交後自動變成案件；也可以直接新增案件。準備期從簽約隔天起算，剩 7 天、剩 3 天、到期當天會提醒。" /></div>;
+  // 業主 12/13：從今日總覽點「待收款案件」→ 標題就是待收款案件、下面直接列出來；處理完一筆按返回接著下一筆
+  const todo = sp.todo === "unpaid" ? "unpaid" : null;
+  const header = todo
+    ? <div className="px-5 md:px-0"><PageHeader back={{ href: `/app/${slug}`, label: "今日總覽" }} title="待收款案件" description="還沒收齊款的進行中案件（未收款、部分收款）。點一筆記收款，處理完按返回接著下一筆。" /></div>
+    : <div className="px-5 md:px-0"><PageHeader eyebrow={gate.ctx.tenant.name} title="報價與案件" description="報價成交後自動變成案件；也可以直接新增案件。準備期從簽約隔天起算，剩 7 天、剩 3 天、到期當天會提醒。" /></div>;
   if (!gate.ok) return (<>{header}<Panel><EmptyState title={gate.title} body={gate.body} /></Panel></>);
   const { ctx } = gate;
   const tab = sp.tab === "quotes" ? "quotes" : sp.tab === "closed" ? "closed" : "cases";
@@ -47,7 +51,8 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   const months = allMonths.slice(0, 6), older = allMonths.slice(6).filter((m) => m.count > 0);
   const picked = pick ? (orders ?? []).filter((o) => o.status !== "cancelled" && signedMonth(o) === pick).sort((a, b) => (a.signed_on ?? "").localeCompare(b.signed_on ?? "")) : [];
   const monthName = (m: string) => (m.slice(0, 4) === thisMonth.slice(0, 4) ? `${Number(m.slice(5))} 月` : `${m.slice(0, 4)} 年 ${Number(m.slice(5))} 月`);
-  const listed = pick ? picked : tab === "quotes" ? [] : tab === "closed" ? closed : open;
+  const unpaid = open.filter((o) => o.status === "pending" || o.status === "partial");
+  const listed = todo ? unpaid : pick ? picked : tab === "quotes" ? [] : tab === "closed" ? closed : open;
   const social = await loadCaseSocial(supabase, ctx.tenant.id, listed.map((o) => ({ id: o.id, service_end_on: o.service_end_on, due_on: o.due_on, deliverables: (o.order_deliverables ?? []) as Deliverable[] })));
   const stages = open.map((o) => dueLabel(left.get(o.id), o.due_on, o, today).stage);
   const count = (k: string) => stages.filter((x) => x === k).length;
@@ -57,6 +62,60 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
       {label}<span className="tabular-nums opacity-70">{n}</span>
     </Link>
   );
+
+  const listPanel = (
+        <Panel>
+          {listed.length === 0 ? (
+            todo ? <EmptyState title="沒有待收款的案件" body="進行中的案件都收齊款了。" />
+              : pick ? <EmptyState title={`${monthName(pick)}沒有新簽的案件`} body="這裡看的是簽約日；取消的案件不算。" />
+              : <EmptyState title={tab === "cases" ? "目前沒有進行中的案件" : "還沒有結案的案件"} body="報價成交後會自動出現在這裡，也可以從下方直接新增案件。" />
+          ) : (
+            <ul className="m-0 p-0 list-none">
+              {listed.map((o) => {
+                const c = (Array.isArray(o.customers) ? o.customers[0] : o.customers) as { name: string } | null;
+                const st = ORDER_STATUS[o.status];
+                const due = dueLabel(left.get(o.id), o.due_on, o, today);
+                return (
+                  <li key={o.id} className="border-b border-border last:border-b-0">
+                    <Link href={`${base}/${o.id}`} className="grid gap-1.5 px-5 md:px-6 py-3.5 hover:bg-hover md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
+                      <span className="flex flex-col gap-0.5 min-w-0">
+                        <span className="font-medium">{o.title || o.code}<span className="text-muted-foreground font-normal">・{c?.name}</span></span>
+                        {/* 業主 12/13：這一行只放短影音發了幾篇、圖文發了幾篇、幾號合作截止 */}
+                        <span className="text-[13px] text-muted-foreground">
+                          {[...((o.order_deliverables ?? []) as Deliverable[]).map((d) => `${d.label} 已發 ${d.done_qty}／${d.target_qty}`), o.service_end_on ? `${formatDate(o.service_end_on)} 合作截止` : ""].filter(Boolean).join("・") || o.code}
+                        </span>
+                        {social.get(o.id)?.alert.beyond || social.get(o.id)?.alert.failed ? (
+                          <span className="flex flex-wrap gap-x-3 gap-y-0.5">
+                            {social.get(o.id)!.alert.beyond ? <Status kind="danger">{social.get(o.id)!.alert.beyond} 篇排到合作截止之後</Status> : null}
+                            {social.get(o.id)!.alert.failed ? <Status kind="danger">{social.get(o.id)!.alert.failed} 篇發布失敗</Status> : null}
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="flex flex-wrap items-center gap-x-4 gap-y-1 md:justify-end">
+                        {o.delivered_at ? <Status kind="ok">已結案</Status> : o.status === "cancelled" ? null : <Status kind={due.tone}>{due.text}</Status>}
+                        <Status kind={st.tone}>{st.label}</Status>
+                        <span className="tabular-nums font-semibold">{formatMoney(o.total)}</span>
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Panel>
+  );
+  if (todo) {
+    return (
+      <>
+        {header}
+        <div className="px-5 md:px-0 flex items-baseline justify-between gap-3">
+          <h2 className="m-0 text-[14px] font-semibold">{unpaid.length} 件・還差 {formatMoney(unpaid.reduce((x, o) => x + Number(o.total) - Number(o.paid_total), 0))}</h2>
+          <Link href={base} className="text-[12px] text-muted-foreground underline underline-offset-4">看全部案件</Link>
+        </div>
+        {listPanel}
+      </>
+    );
+  }
 
   return (
     <>
@@ -98,44 +157,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
       ) : null}
 
       {pick || tab !== "quotes" ? (
-        <Panel>
-          {listed.length === 0 ? (
-            pick ? <EmptyState title={`${monthName(pick)}沒有新簽的案件`} body="這裡看的是簽約日；取消的案件不算。" />
-              : <EmptyState title={tab === "cases" ? "目前沒有進行中的案件" : "還沒有結案的案件"} body="報價成交後會自動出現在這裡，也可以從下方直接新增案件。" />
-          ) : (
-            <ul className="m-0 p-0 list-none">
-              {listed.map((o) => {
-                const c = (Array.isArray(o.customers) ? o.customers[0] : o.customers) as { name: string } | null;
-                const st = ORDER_STATUS[o.status];
-                const due = dueLabel(left.get(o.id), o.due_on, o, today);
-                return (
-                  <li key={o.id} className="border-b border-border last:border-b-0">
-                    <Link href={`${base}/${o.id}`} className="grid gap-1.5 px-5 md:px-6 py-3.5 hover:bg-hover md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
-                      <span className="flex flex-col gap-0.5 min-w-0">
-                        <span className="font-medium">{o.title || o.code}<span className="text-muted-foreground font-normal">・{c?.name}</span></span>
-                        {/* 業主 12/13：這一行只放短影音發了幾篇、圖文發了幾篇、幾號合作截止 */}
-                        <span className="text-[13px] text-muted-foreground">
-                          {[...((o.order_deliverables ?? []) as Deliverable[]).map((d) => `${d.label} 已發 ${d.done_qty}／${d.target_qty}`), o.service_end_on ? `${formatDate(o.service_end_on)} 合作截止` : ""].filter(Boolean).join("・") || o.code}
-                        </span>
-                        {social.get(o.id)?.alert.beyond || social.get(o.id)?.alert.failed ? (
-                          <span className="flex flex-wrap gap-x-3 gap-y-0.5">
-                            {social.get(o.id)!.alert.beyond ? <Status kind="danger">{social.get(o.id)!.alert.beyond} 篇排到合作截止之後</Status> : null}
-                            {social.get(o.id)!.alert.failed ? <Status kind="danger">{social.get(o.id)!.alert.failed} 篇發布失敗</Status> : null}
-                          </span>
-                        ) : null}
-                      </span>
-                      <span className="flex flex-wrap items-center gap-x-4 gap-y-1 md:justify-end">
-                        {o.delivered_at ? <Status kind="ok">已結案</Status> : o.status === "cancelled" ? null : <Status kind={due.tone}>{due.text}</Status>}
-                        <Status kind={st.tone}>{st.label}</Status>
-                        <span className="tabular-nums font-semibold">{formatMoney(o.total)}</span>
-                      </span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </Panel>
+        listPanel
       ) : (
         <Panel>
           {(quotes ?? []).length === 0 ? <EmptyState title="還沒有報價" body="從下方選客戶建立第一張報價。" /> : (
