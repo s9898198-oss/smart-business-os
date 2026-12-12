@@ -67,7 +67,10 @@ describe("驗收 ①：69,800 組合成交與拆帳", () => {
     expect(e2).toBeNull();
     const { data: quote } = await staffA.from("quotes").select("total").eq("id", quoteBundle).single();
     expect(quote!.total).toBe(6980000);
-    const { data: item } = await staffA.from("quote_items").select("allocations").eq("quote_id", quoteBundle).single();
+    // 員工看不到拆帳與分潤快照（2-5 起只開放給有「合作夥伴與分潤設定」權限的人經由報表讀取）
+    const { error: hidden } = await staffA.from("quote_items").select("allocations").eq("quote_id", quoteBundle).single();
+    expect(hidden).not.toBeNull();
+    const { data: item } = await admin.from("quote_items").select("allocations").eq("quote_id", quoteBundle).single();
     const alloc = item!.allocations as Alloc[];
     expect(alloc.map((a) => [a.name, a.amount])).toEqual([["品牌網站", 3980000], ["智慧營運系統", 3000000]]);
   });

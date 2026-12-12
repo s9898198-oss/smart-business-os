@@ -4,7 +4,7 @@ import { EmptyState, PageHeader, Panel, Section, Status, todayTaipei } from "@/c
 import { Input, Select } from "@/components/ui/field";
 import { formatMoney, formatPercent } from "@/lib/pricing";
 import { catalogGate } from "../data";
-import { savePartner } from "../actions";
+import { invitePartner, savePartner } from "../actions";
 import { ActionForm, L } from "../forms";
 
 export default async function PartnersPage({ params }: { params: Promise<{ slug: string }> }) {
@@ -20,7 +20,7 @@ export default async function PartnersPage({ params }: { params: Promise<{ slug:
 
   const supabase = await createClient();
   const [{ data: partners }, { data: rules }] = await Promise.all([
-    supabase.from("partners").select("id, name, contact, status").eq("tenant_id", ctx.tenant.id).order("status").order("name"),
+    supabase.from("partners").select("id, name, contact, status, user_id").eq("tenant_id", ctx.tenant.id).order("status").order("name"),
     supabase.from("revenue_share_rules").select("id, partner_id, product_id, share_type, value, effective_from, effective_to, products(name)").eq("tenant_id", ctx.tenant.id),
   ]);
   const today = todayTaipei();
@@ -39,6 +39,7 @@ export default async function PartnersPage({ params }: { params: Promise<{ slug:
                 <div className="flex flex-wrap items-center gap-2 mb-1">
                   <span className="font-medium">{p.name}</span>
                   {p.status === "archived" ? <Status kind="muted">已停用</Status> : null}
+                  {p.user_id ? <Status kind="ok">已開通登入</Status> : null}
                 </div>
                 <p className="m-0 mb-3 text-[13px] text-muted-foreground">
                   {mine.length ? mine.map((r) => {
@@ -51,6 +52,13 @@ export default async function PartnersPage({ params }: { params: Promise<{ slug:
                   <L label="聯絡方式" className="md:w-64"><Input name="contact" maxLength={200} defaultValue={p.contact} /></L>
                   <L label="狀態" className="md:w-32"><Select name="status" defaultValue={p.status}><option value="active">合作中</option><option value="archived">停用</option></Select></L>
                 </ActionForm>
+                {p.status === "active" ? (
+                  <div className="mt-3">
+                    <ActionForm action={invitePartner} hidden={{ slug, id: p.id }} submit={p.user_id ? "改用新帳號" : "寄登入邀請"} inline resetOnSuccess>
+                      <L label="合作夥伴登入 Email" hint="對方登入後只看得到分給自己的案件與分潤" className="md:w-72"><Input name="email" type="email" required maxLength={200} autoCapitalize="off" /></L>
+                    </ActionForm>
+                  </div>
+                ) : null}
               </div>
             );
           })}

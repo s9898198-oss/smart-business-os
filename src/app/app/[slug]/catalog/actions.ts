@@ -312,3 +312,22 @@ export async function saveShareRule(_: CatalogResult, form: FormData): Promise<C
   await audit(r.ctx, "revenue_share.update", "revenue_share_rule", data.id, "新增分潤規則", null, { ...row, product_id: productId, partner_id: partnerId });
   return done(slug, "已新增分潤規則");
 }
+
+// ---------------------------------------------------------------------
+// 合作夥伴邀請（2-5）：寄邀請連結，合作夥伴自己設定密碼，登入後只看得到分給自己的案件與分潤
+export async function invitePartner(_: CatalogResult, form: FormData): Promise<CatalogResult> {
+  const { slug, r } = await auth(form, "partner.invite", true);
+  if (!r.ok) return { ok: false, message: r.message };
+  const id = str(form, "id");
+  const email = z.email("Email 格式不正確").max(200).safeParse(str(form, "email").toLowerCase());
+  if (!email.success) return { ok: false, message: email.error.issues[0].message };
+  const supabase = await createClient();
+  const { data: p } = await supabase.from("partners").select("id, name, status").eq("id", id).eq("tenant_id", r.ctx.tenant.id).maybeSingle();
+  if (!p) return { ok: false, message: "找不到這位合作夥伴" };
+  if (p.status !== "active") return { ok: false, message: "合作夥伴已停用，請先改回合作中" };
+  const { createInvitation } = await import("@/lib/invitations");
+  const res = await createInvitation({ tenantId: r.ctx.tenant.id, tenantName: r.ctx.tenant.name, email: email.data, partnerId: p.id, invitedBy: r.ctx.user.id });
+  await audit(r.ctx, "partner.invite", "partner", p.id, `邀請 ${email.data} 成為合作夥伴「${p.name}」的登入帳號`);
+  revalidatePath(`/app/${slug}/catalog/partners`);
+  return { ok: true, message: res.mailed ? `邀請信已寄到 ${email.data}（72 小時內有效）` : `信沒有寄出，請把這個連結傳給對方：${res.link}` };
+}

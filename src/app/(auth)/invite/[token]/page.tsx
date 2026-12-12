@@ -20,7 +20,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
     );
   }
   const where = inv.tenantName ?? "平台管理後台";
-  const role = inv.roleName ?? "平台管理員";
+  const role = inv.partnerId ? `合作夥伴（${inv.partnerName ?? ""}），只看得到自己的案件與分潤` : inv.roleName ?? "平台管理員";
   const { data: existing } = await createAdminClient().from("profiles").select("id").ilike("email", inv.email).maybeSingle();
   const user = await getSessionUser();
 

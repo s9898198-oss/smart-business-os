@@ -52,7 +52,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
     <>
       {header}
       {canMoney && p ? (
-        <Section title={`${Number(month.slice(5))} 月經營數字`} aside={<span className="flex gap-3"><Link href={`${base}?month=${prevMonth}&tab=${tab}`} className="underline underline-offset-4">上個月</Link>{month < today.slice(0, 7) ? <Link href={`${base}?month=${nextMonth}&tab=${tab}`} className="underline underline-offset-4">下個月</Link> : null}</span>}>
+        <Section title={`${Number(month.slice(5))} 月經營數字`} aside={<span className="flex gap-3"><Link href={`${base}/shares?month=${month}`} className="underline underline-offset-4">分潤報表</Link><Link href={`${base}?month=${prevMonth}&tab=${tab}`} className="underline underline-offset-4">上個月</Link>{month < today.slice(0, 7) ? <Link href={`${base}?month=${nextMonth}&tab=${tab}`} className="underline underline-offset-4">下個月</Link> : null}</span>}>
           <StatStrip stats={[
             { label: "收入（確認入帳）", value: formatMoney(p.income) },
             { label: "成本", value: formatMoney(p.cost) },
