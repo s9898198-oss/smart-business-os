@@ -319,6 +319,9 @@ create policy events_insert_note on public.customer_events for insert to authent
 -- =====================================================================
 -- GRANT（明確列出；tenant_id、customer_id 不開放修改）
 -- =====================================================================
+-- 先收回 Supabase 預設給的權限（本機與部分專案會自動開放新表），再只開放需要的
+revoke all on public.contact_channels, public.sales_stages, public.customers, public.customer_identities,
+  public.contact_consents, public.follow_up_tasks, public.customer_events from anon, authenticated;
 grant all on public.contact_channels, public.sales_stages, public.customers, public.customer_identities,
   public.contact_consents, public.follow_up_tasks, public.customer_events to service_role;
 grant usage, select on all sequences in schema public to service_role;
