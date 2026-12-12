@@ -13,7 +13,7 @@ export default async function NewCustomerPage({ params }: { params: Promise<{ sl
   const gate = await moduleGate(slug, "crm");
   const header = (
     <div className="px-5 md:px-0">
-      <PageHeader eyebrow={gate.ctx.tenant.name} title="新增客戶" description="在 LINE 或 IG 問過價的人都可以先建進來；同一個管道帳號只能屬於一位客人。" />
+      <PageHeader back={{ href: `/app/${slug}/crm`, label: "客戶" }} title="新增客戶" description="在 LINE 或 IG 問過價的人都可以先建進來；同一個管道帳號只能屬於一位客人。" />
     </div>
   );
   if (!gate.ok) return (<>{header}<Panel><EmptyState title={gate.title} body={gate.body} /></Panel></>);

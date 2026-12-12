@@ -37,7 +37,7 @@ export default async function QuotePage({ params }: { params: Promise<{ slug: st
   return (
     <>
       <div className="px-5 md:px-0">
-        <PageHeader eyebrow={<Link href={`${base}?tab=quotes`} className="hover:underline underline-offset-4">報價</Link>} title={q.title || q.code}
+        <PageHeader back={{ href: `${base}?tab=quotes`, label: "報價" }} title={q.title || q.code}
           description={<span>{c?.name}・<span className="font-mono">{q.code}</span></span>} actions={<Status kind={st.tone}>{st.label}</Status>} />
       </div>
 

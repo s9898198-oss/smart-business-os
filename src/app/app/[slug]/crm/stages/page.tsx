@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { moduleGate } from "@/lib/module-gate";
 import { EmptyState, PageHeader, Panel, Section } from "@/components/ui/misc";
@@ -10,7 +9,7 @@ export default async function StagesPage({ params }: { params: Promise<{ slug: s
   const { slug } = await params;
   const gate = await moduleGate(slug, "crm");
   const base = `/app/${slug}/crm`;
-  const header = <div className="px-5 md:px-0"><PageHeader eyebrow={<Link href={base} className="hover:underline underline-offset-4">客戶</Link>} title="銷售階段設定" description="依你的接單流程命名；數字越小越前面。封存的階段不會出現在選單，已在該階段的客人不受影響。" /></div>;
+  const header = <div className="px-5 md:px-0"><PageHeader back={{ href: base, label: "客戶" }} title="銷售階段設定" description="依你的接單流程命名；數字越小越前面。封存的階段不會出現在選單，已在該階段的客人不受影響。" /></div>;
   if (!gate.ok) return (<>{header}<Panel><EmptyState title={gate.title} body={gate.body} /></Panel></>);
   if (!gate.ctx.permissions.has("settings.manage")) return (<>{header}<Panel><EmptyState title="你的角色沒有使用權限" body="銷售階段屬於商家設定，請老闆調整。" /></Panel></>);
   const supabase = await createClient();

@@ -41,7 +41,7 @@ export default async function KnowledgeItemPage({ params }: { params: Promise<{ 
   return (
     <>
       <div className="px-5 md:px-0">
-        <PageHeader eyebrow={<Link href={base} className="hover:underline underline-offset-4">企業知識庫</Link>} title={k.title}
+        <PageHeader back={{ href: base, label: "企業知識庫" }} title={k.title}
           description={`${k.company || "（沒填企業）"}・${k.category || "未分類"}・${k.code ? `${k.code}・` : ""}${ORIGIN_LABEL[k.origin]}・第 ${k.version} 版・更新於 ${formatDateTime(k.updated_at)}${k.legacy_ref ? "・從均祐企業搬過來" : ""}`} />
       </div>
 
