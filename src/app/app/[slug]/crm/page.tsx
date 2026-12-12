@@ -16,7 +16,12 @@ export default async function CrmPage({ params, searchParams }: { params: Promis
   const header = (
     <div className="px-5 md:px-0">
       <PageHeader eyebrow={gate.ctx.tenant.name} title="客戶" description="一位客人可以綁多個管道；暱稱一樣也不會被自動合併。"
-        actions={gate.ok && canStages ? <Link href={`${base}/stages`} className="inline-flex items-center h-10 px-4 rounded-[12px] border border-border bg-surface text-[14px] font-semibold hover:bg-hover">銷售階段設定</Link> : undefined} />
+        actions={gate.ok ? (
+          <span className="flex flex-wrap gap-2">
+            <Link href={`${base}/inbox`} className="inline-flex items-center h-10 px-4 rounded-[12px] border border-border bg-surface text-[14px] font-semibold hover:bg-hover">粉專訊息</Link>
+            {canStages ? <Link href={`${base}/stages`} className="inline-flex items-center h-10 px-4 rounded-[12px] border border-border bg-surface text-[14px] font-semibold hover:bg-hover">銷售階段設定</Link> : null}
+          </span>
+        ) : undefined} />
     </div>
   );
   if (!gate.ok) return (<>{header}<Panel><EmptyState title={gate.title} body={gate.body} /></Panel></>);
