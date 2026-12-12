@@ -23,7 +23,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
     : <div className="px-5 md:px-0"><PageHeader eyebrow={gate.ctx.tenant.name} title="報價與案件" description="報價成交後自動變成案件；新客戶在「新增客戶」選服務內容也會直接建立案件。準備期從簽約隔天起算，剩 7 天、剩 3 天、到期當天會提醒。" /></div>;
   if (!gate.ok) return (<>{header}<Panel><EmptyState title={gate.title} body={gate.body} /></Panel></>);
   const { ctx } = gate;
-  const tab = sp.tab === "quotes" ? "quotes" : sp.tab === "closed" ? "closed" : "cases";
+  const tab = sp.tab === "quotes" ? "quotes" : sp.tab === "closed" ? "closed" : sp.tab === "prep" ? "prep" : "cases";
   const canMoney = ctx.permissions.has("revenue.manage");
   const today = todayTaipei();
   const thisMonth = today.slice(0, 7);
@@ -39,6 +39,9 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   ]);
   const open = (orders ?? []).filter((o) => o.status !== "cancelled" && !o.delivered_at);
   const closed = (orders ?? []).filter((o) => o.status === "cancelled" || o.delivered_at);
+  // 進行中＝已開始營運；未進行＝還在準備期、還沒開始營運
+  const running = open.filter((o) => o.started_on);
+  const notStarted = open.filter((o) => !o.started_on);
   const left = new Map<string, number | null>();
   await Promise.all(open.filter((o) => o.due_on).map(async (o) => {
     const { data } = await supabase.rpc("prep_days_left", { p_due: o.due_on, p_mode: o.day_mode, p_holidays: o.holidays ?? [] });
@@ -52,7 +55,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   const picked = pick ? (orders ?? []).filter((o) => o.status !== "cancelled" && signedMonth(o) === pick).sort((a, b) => (a.signed_on ?? "").localeCompare(b.signed_on ?? "")) : [];
   const monthName = (m: string) => (m.slice(0, 4) === thisMonth.slice(0, 4) ? `${Number(m.slice(5))} 月` : `${m.slice(0, 4)} 年 ${Number(m.slice(5))} 月`);
   const unpaid = open.filter((o) => o.status === "pending" || o.status === "partial");
-  const listed = todo ? unpaid : pick ? picked : tab === "quotes" ? [] : tab === "closed" ? closed : open;
+  const listed = todo ? unpaid : pick ? picked : tab === "quotes" ? [] : tab === "closed" ? closed : tab === "prep" ? notStarted : running;
   const social = await loadCaseSocial(supabase, ctx.tenant.id, listed.map((o) => ({ id: o.id, service_end_on: o.service_end_on, due_on: o.due_on, deliverables: (o.order_deliverables ?? []) as Deliverable[] })));
   const stages = open.map((o) => dueLabel(left.get(o.id), o.due_on, o, today).stage);
   const count = (k: string) => stages.filter((x) => x === k).length;
@@ -68,7 +71,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
           {listed.length === 0 ? (
             todo ? <EmptyState title="沒有待收款的案件" body="進行中的案件都收齊款了。" />
               : pick ? <EmptyState title={`${monthName(pick)}沒有新簽的案件`} body="這裡看的是簽約日；取消的案件不算。" />
-              : <EmptyState title={tab === "cases" ? "目前沒有進行中的案件" : "還沒有結案的案件"} body="在「客戶 → 新增客戶」選服務內容，或報價成交後，案件會自動出現在這裡。" />
+              : <EmptyState title={tab === "cases" ? "目前沒有進行中的案件" : tab === "prep" ? "目前沒有準備中的案件" : "還沒有結案的案件"} body="在「客戶 → 新增客戶」選服務內容，或報價成交後，案件會自動出現在這裡。" />
           ) : (
             <ul className="m-0 p-0 list-none">
               {listed.map((o) => {
@@ -141,7 +144,8 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
       ) : null}
 
       <div className="flex flex-wrap gap-2 px-5 md:px-0">
-        {tabLink("cases", "進行中案件", open.length)}
+        {tabLink("cases", "進行中案件", running.length)}
+        {tabLink("prep", "未進行案件", notStarted.length)}
         {tabLink("quotes", "報價", (quotes ?? []).filter((q) => q.status === "draft" || q.status === "sent").length)}
         {tabLink("closed", "已結案／取消", closed.length)}
       </div>
