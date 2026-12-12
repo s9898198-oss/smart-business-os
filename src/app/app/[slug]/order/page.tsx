@@ -6,8 +6,8 @@ import { Input, Select } from "@/components/ui/field";
 import { ActionForm, L } from "@/components/ui/action-form";
 import { formatMoney } from "@/lib/pricing";
 import { cn } from "@/lib/cn";
-import { createManualOrder, createQuote } from "./actions";
-import { DAY_MODE, ORDER_STATUS, QUOTE_STATUS, dueLabel, type Deliverable } from "./labels";
+import { createQuote } from "./actions";
+import { ORDER_STATUS, QUOTE_STATUS, dueLabel, type Deliverable } from "./labels";
 import { loadCaseSocial } from "@/lib/social/case-posts";
 import { casesByMonth, taipeiDay } from "@/lib/finance/month-detail";
 
@@ -20,7 +20,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   const todo = sp.todo === "unpaid" ? "unpaid" : null;
   const header = todo
     ? <div className="px-5 md:px-0"><PageHeader back={{ href: `/app/${slug}`, label: "今日總覽" }} title="待收款案件" description="還沒收齊款的進行中案件（未收款、部分收款）。點一筆記收款，處理完按返回接著下一筆。" /></div>
-    : <div className="px-5 md:px-0"><PageHeader eyebrow={gate.ctx.tenant.name} title="報價與案件" description="報價成交後自動變成案件；也可以直接新增案件。準備期從簽約隔天起算，剩 7 天、剩 3 天、到期當天會提醒。" /></div>;
+    : <div className="px-5 md:px-0"><PageHeader eyebrow={gate.ctx.tenant.name} title="報價與案件" description="報價成交後自動變成案件；新客戶在「新增客戶」選服務內容也會直接建立案件。準備期從簽約隔天起算，剩 7 天、剩 3 天、到期當天會提醒。" /></div>;
   if (!gate.ok) return (<>{header}<Panel><EmptyState title={gate.title} body={gate.body} /></Panel></>);
   const { ctx } = gate;
   const tab = sp.tab === "quotes" ? "quotes" : sp.tab === "closed" ? "closed" : "cases";
@@ -68,7 +68,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
           {listed.length === 0 ? (
             todo ? <EmptyState title="沒有待收款的案件" body="進行中的案件都收齊款了。" />
               : pick ? <EmptyState title={`${monthName(pick)}沒有新簽的案件`} body="這裡看的是簽約日；取消的案件不算。" />
-              : <EmptyState title={tab === "cases" ? "目前沒有進行中的案件" : "還沒有結案的案件"} body="報價成交後會自動出現在這裡，也可以從下方直接新增案件。" />
+              : <EmptyState title={tab === "cases" ? "目前沒有進行中的案件" : "還沒有結案的案件"} body="在「客戶 → 新增客戶」選服務內容，或報價成交後，案件會自動出現在這裡。" />
           ) : (
             <ul className="m-0 p-0 list-none">
               {listed.map((o) => {
@@ -178,26 +178,6 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
           )}
         </Panel>
       )}
-
-      <Section title="新增案件" aside="不用報價、直接記一筆">
-        <Panel className="px-5 md:px-6 py-5">
-          <ActionForm action={createManualOrder} hidden={{ slug }} submit="新增案件" kind="primary">
-            <div className="grid gap-3 md:grid-cols-3">
-              <L label="案件名稱" className="md:col-span-2"><Input name="title" required maxLength={80} placeholder="品牌短影音｜方案三" /></L>
-              <L label="金額（元）"><Input name="amount" required inputMode="decimal" placeholder="39990" /></L>
-              <L label="客戶" className="md:col-span-2" hint="新客戶請先到「客戶 → 新增客戶」建立，那裡也可以直接選方案建案件">
-                <Select name="customerId" required defaultValue="">{[<option key="" value="" disabled>選擇客戶</option>, ...(customers ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)]}</Select>
-              </L>
-              <L label="簽約日"><Input name="signedOn" type="date" required defaultValue={today} /></L>
-              <L label="準備天數" hint="從簽約隔天起算"><Input name="workDays" inputMode="numeric" defaultValue={25} /></L>
-              <L label="怎麼算"><Select name="dayMode" defaultValue="business">{Object.entries(DAY_MODE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></L>
-              <L label="服務月數" hint="從準備到期日起算，例：方案三 3"><Input name="serviceMonths" inputMode="numeric" placeholder="3" /></L>
-              <L label="休假日" className="md:col-span-3" hint="只有「工作天」才扣，用逗號或空白分開，例：2026-12-25, 2027-01-01"><Input name="holidays" maxLength={1500} /></L>
-              <L label="交付內容" className="md:col-span-2" hint="例：短影音 30、圖文 30（可空白）"><Input name="deliverables" maxLength={300} placeholder="短影音 30、圖文 30" /></L>
-            </div>
-          </ActionForm>
-        </Panel>
-      </Section>
 
       <Section title="新增報價">
         <Panel className="px-5 md:px-6 py-5">
