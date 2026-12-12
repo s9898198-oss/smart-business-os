@@ -16,7 +16,7 @@ export default async function ExpensesPage({ params, searchParams }: { params: P
   const sp = await searchParams;
   const gate = await moduleGate(slug, "order");
   const base = `/app/${slug}/order`;
-  const header = <div className="px-5 md:px-0"><PageHeader eyebrow={<Link href={base} className="hover:underline underline-offset-4">報價與案件</Link>} title="公司費用" description="廣告、訂閱、其他營運費用。預計扣款和儲值不算進當月費用；多案共用的費用按當月服務天數攤到各案件。" /></div>;
+  const header = <div className="px-5 md:px-0"><PageHeader back={{ href: base, label: "報價與案件" }} title="公司費用" description="廣告、訂閱、其他營運費用。預計扣款和儲值不算進當月費用；多案共用的費用按當月服務天數攤到各案件。" /></div>;
   if (!gate.ok) return (<>{header}<Panel><EmptyState title={gate.title} body={gate.body} /></Panel></>);
   const { ctx } = gate;
   if (!ctx.permissions.has("revenue.manage")) return (<>{header}<Panel><EmptyState title="沒有權限" body="公司費用只有老闆看得到。" /></Panel></>);

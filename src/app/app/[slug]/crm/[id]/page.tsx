@@ -42,7 +42,7 @@ export default async function CustomerPage({ params, searchParams }: { params: P
   return (
     <>
       <div className="px-5 md:px-0">
-        <PageHeader eyebrow={<Link href={base} className="hover:underline underline-offset-4">客戶</Link>} title={c.name}
+        <PageHeader back={{ href: base, label: "客戶" }} title={c.name}
           description={[c.company, c.phone, c.email].filter(Boolean).join("・") || undefined}
           actions={c.status === "archived" ? <Status kind="muted">已封存</Status> : undefined} />
       </div>

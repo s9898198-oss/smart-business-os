@@ -77,7 +77,7 @@ export default async function CasePage({ params }: { params: Promise<{ slug: str
   return (
     <>
       <div className="px-5 md:px-0">
-        <PageHeader eyebrow={<Link href={base} className="hover:underline underline-offset-4">報價與案件</Link>} title={o.title || o.code}
+        <PageHeader back={{ href: base, label: "報價與案件" }} title={o.title || o.code}
           description={<span><Link href={`/app/${slug}/crm/${o.customer_id}`} className="underline underline-offset-4">{c?.name}</Link>・<span className="font-mono">{o.code}</span>{o.signed_on ? `・${formatDate(o.signed_on)} 簽約` : ""}</span>}
           actions={<span className="flex items-center gap-3">{o.delivered_at ? <Status kind="ok">已結案</Status> : active ? <Status kind={due.tone}>{due.text}</Status> : null}<Status kind={st.tone}>{st.label}</Status></span>} />
       </div>

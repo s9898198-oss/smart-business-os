@@ -57,7 +57,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
     <>
       <div className="px-5 md:px-0">
         <PageHeader
-          eyebrow={<Link href={base} className="hover:underline underline-offset-4">商品與價格</Link>}
+          back={{ href: base, label: "商品與價格" }}
           title={product.name}
           description={defaultPlan ? (
             <span className="tabular-nums">

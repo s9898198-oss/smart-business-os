@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { motion } from "motion/react";
 import { cn } from "@/lib/cn";
 import {
@@ -13,6 +13,7 @@ import { FluidHoverHighlight } from "@/components/smoothui/fluid-hover-highlight
 import { UserAvatar } from "@/components/ui/identity";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { BrandMark } from "@/components/brand";
+import { NavTrail } from "@/components/ui/back";
 
 const ICONS: Record<string, LucideIcon> = {
   home: Home, booking: CalendarDays, quote: Calculator, order: ClipboardList, line_confirm: Wallet, social: Megaphone, catalog: TagIcon, crm: Contact, knowledge: BookOpen,
@@ -136,6 +137,7 @@ export function Shell({
 
   return (
     <div className="min-h-dvh md:flex" data-phase={phase}>
+      <Suspense fallback={null}><NavTrail /></Suspense>
       {/* 電腦版：左側導覽 */}
       <nav aria-label="主選單" className="hidden md:flex w-[248px] shrink-0 flex-col bg-sidebar sticky top-0 h-dvh">
         <div className="px-3 pt-3 pb-2">
@@ -236,9 +238,11 @@ export function Shell({
         className="md:hidden fixed inset-x-0 bottom-0 z-10 bg-background/85 backdrop-blur-xl grid pb-[env(safe-area-inset-bottom)] no-callout"
         style={{ gridTemplateColumns: `repeat(${mobileTabs.length}, minmax(0, 1fr))` }}
       >
-        {mobileTabs.map((item) => {
+        {mobileTabs.map((item, i) => {
           const Icon = ICONS[item.icon] ?? LayoutGrid;
-          const active = isActive(pathname, item);
+          // 不屬於前面幾個分頁的頁面（員工、商家設定…都是從「更多」進去的）→ 亮「更多」，手機上才知道自己在哪、按一下就回去
+          const isMore = i === mobileTabs.length - 1 && item.icon === "more";
+          const active = isActive(pathname, item) || (isMore && !mobileTabs.slice(0, -1).some((t) => isActive(pathname, t)));
           return (
             <Link
               key={item.href}

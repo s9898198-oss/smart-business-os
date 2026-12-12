@@ -2,11 +2,17 @@ import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type { ReactNode } from "react";
+import { BackLink } from "./back";
 
-export function PageHeader({ eyebrow, title, description, actions }: { eyebrow?: ReactNode; title: string; description?: ReactNode; actions?: ReactNode }) {
+/**
+ * 頁面標題。子頁面給 back（這一頁的上一層），標題上方會出現返回鍵：
+ * 有上一頁就回上一頁（按鈕寫那一頁的名字），直接開網址時回到 back.href。
+ */
+export function PageHeader({ eyebrow, title, description, actions, back }: { eyebrow?: ReactNode; title: string; description?: ReactNode; actions?: ReactNode; back?: { href: string; label: string } }) {
   return (
     <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
       <div className="flex flex-col gap-1 min-w-0">
+        {back ? <BackLink href={back.href} label={back.label} /> : null}
         {eyebrow ? <span className="text-[12px] text-muted-foreground">{eyebrow}</span> : null}
         <h1 className="m-0 text-[22px] md:text-[24px] leading-tight font-semibold tracking-[-0.02em]">{title}</h1>
         {description ? <p className="m-0 mt-0.5 text-[14px] text-subtle-foreground max-w-[60ch]">{description}</p> : null}
@@ -105,7 +111,9 @@ export function StatStrip({ stats }: { stats: Stat[] }) {
         style={{ ["--m" as string]: mobileCols, ["--h" as string]: halfCols }}
       >
         {stats.map((s) => (
-          <div key={s.label} className={cn("@container min-w-0 flex flex-col gap-1.5 px-4 py-4 md:px-6 md:py-5 shadow-[1px_0_0_0_var(--color-hairline),0_1px_0_0_var(--color-hairline)]", s.href && "relative group hover:bg-hover state-transition", s.active && "bg-hover")}>
+          <div key={s.label} data-row="" className={cn("@container min-w-0 flex flex-col gap-1.5 px-4 py-4 md:px-6 md:py-5 shadow-[1px_0_0_0_var(--color-hairline),0_1px_0_0_var(--color-hairline)]", "relative", s.href && "group hover:bg-hover state-transition", s.active && "bg-hover")}>
+            {/* 目前在看的這一格：底下一條黑線（像分頁標籤），一眼看出剛剛點的是哪一個 */}
+            {s.active ? <span className="absolute inset-x-0 bottom-0 h-[3px] bg-foreground" aria-hidden="true" /> : null}
             {/* 有 href 的格子整格都能點（連結蓋滿整格），右上角有小箭頭 */}
             <dt className={cn("text-[12px]", s.active ? "text-foreground font-medium" : "text-muted-foreground")}>
               {s.href ? (

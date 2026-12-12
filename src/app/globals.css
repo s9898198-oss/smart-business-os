@@ -253,3 +253,15 @@ html[data-splash] { --splash-hold: 650ms; }
   from { color: var(--muted-foreground); opacity: 0.35; filter: blur(3px); transform: translateY(5px); }
   to { color: var(--foreground); opacity: 1; filter: blur(0); transform: none; }
 }
+
+/* 回到上一頁時：剛剛點進去的那一列亮一下（灰底＋左邊一條黑線），兩秒多慢慢淡掉，讓人一眼找到 */
+[data-recall] { position: relative; animation: recall-bg 2400ms ease-out both; }
+[data-recall]::before {
+  content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; border-radius: 3px;
+  background: var(--foreground); animation: recall-bar 2400ms ease-out both; pointer-events: none;
+}
+@keyframes recall-bg { 0%, 35% { background-color: var(--muted); } 100% { background-color: transparent; } }
+@keyframes recall-bar { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  [data-recall] { animation: none; background-color: var(--muted); }
+}
