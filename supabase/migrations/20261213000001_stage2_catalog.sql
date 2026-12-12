@@ -265,6 +265,9 @@ create policy share_rules_update on public.revenue_share_rules for update to aut
 -- 資料表存取權限（明確 GRANT；Supabase 沒有自動開放新表）
 -- tenant_id 不開放修改：資料不能被「搬」到別家商家。
 -- =====================================================================
+-- 先收回 Supabase 預設給的權限（本機與部分專案會自動開放新表），再只開放需要的
+revoke all on public.products, public.price_plans, public.bundle_items, public.promotions,
+  public.product_modules, public.partners, public.revenue_share_rules from anon, authenticated;
 grant all on public.products, public.price_plans, public.bundle_items, public.promotions,
   public.product_modules, public.partners, public.revenue_share_rules to service_role;
 
