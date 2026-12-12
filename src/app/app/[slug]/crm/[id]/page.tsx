@@ -20,13 +20,14 @@ export default async function CustomerPage({ params, searchParams }: { params: P
   const { data: c } = await supabase.from("customers").select("id, name, company, phone, email, source, stage_id, note, status, created_at").eq("tenant_id", ctx.tenant.id).eq("id", id).maybeSingle();
   if (!c) notFound();
 
-  const [{ data: stages }, { data: channels }, { data: ids }, { data: consents }, { data: tasks }, { data: events }] = await Promise.all([
+  const [{ data: stages }, { data: channels }, { data: ids }, { data: consents }, { data: tasks }, { data: events }, { data: inbox }] = await Promise.all([
     supabase.from("sales_stages").select("id, name").eq("tenant_id", ctx.tenant.id).eq("status", "active").order("sort_order"),
     supabase.from("contact_channels").select("key, name").order("sort_order"),
     supabase.from("customer_identities").select("id, channel, external_id, display_name, status").eq("tenant_id", ctx.tenant.id).eq("customer_id", id).order("created_at"),
     supabase.from("contact_consents").select("channel, status, source, created_at").eq("tenant_id", ctx.tenant.id).eq("customer_id", id).order("id", { ascending: false }),
     supabase.from("follow_up_tasks").select("id, title, due_on, channel, status, cancel_reason").eq("tenant_id", ctx.tenant.id).eq("customer_id", id).order("status").order("due_on"),
     supabase.from("customer_events").select("id, kind, summary, created_at").eq("tenant_id", ctx.tenant.id).eq("customer_id", id).order("id", { ascending: false }).limit(200),
+    supabase.from("inbox_threads").select("id, platform, contact_name, last_message_at, last_direction, message_count").eq("tenant_id", ctx.tenant.id).eq("customer_id", id).order("last_message_at", { ascending: false, nullsFirst: false }),
   ]);
   const chName = new Map((channels ?? []).map((x) => [x.key, x.name]));
   // 每個管道的最新同意狀態（紀錄只新增，最新一筆就是目前狀態）
@@ -125,6 +126,23 @@ export default async function CustomerPage({ params, searchParams }: { params: P
           </div>
         </Panel>
       </Section>
+
+      {(inbox ?? []).length ? (
+        <Section title="粉專對話" aside="FB、IG 私訊（只讀）">
+          <Panel>
+            <ul className="m-0 p-0 list-none">
+              {(inbox ?? []).map((x) => (
+                <li key={x.id} className="border-b border-border last:border-b-0">
+                  <Link href={`${base}/inbox/${x.id}`} className="flex flex-wrap items-center justify-between gap-2 px-5 md:px-6 py-3 hover:bg-hover">
+                    <span className="font-medium">{x.platform === "instagram" ? "IG" : "FB"}・{x.contact_name || "（沒有名稱）"}</span>
+                    <span className="text-[13px] text-muted-foreground tabular-nums">{x.last_direction === "in" ? "客人最後傳・" : ""}{x.last_message_at ? formatDateTime(x.last_message_at) : ""}・{x.message_count} 則</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        </Section>
+      ) : null}
 
       <Section title="聯絡同意" aside="撤回後，這個管道的待辦追蹤會自動取消">
         <Panel>
