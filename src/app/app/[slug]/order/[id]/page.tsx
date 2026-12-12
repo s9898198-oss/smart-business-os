@@ -24,7 +24,7 @@ export default async function CasePage({ params }: { params: Promise<{ slug: str
   if (!o) notFound();
   const canConfirm = ctx.permissions.has("payment.confirm");
   const canMoney = ctx.permissions.has("revenue.manage");
-  const [{ data: items }, { data: deliverables }, { data: payments }, { data: costs }, { data: left }, { data: dItems }, { data: socialAccs }] = await Promise.all([
+  const [{ data: items }, { data: deliverables }, { data: payments }, { data: costs }, { data: left }, { data: dItems }, { data: socialAccs }, { data: works }] = await Promise.all([
     supabase.from("order_items").select("id, modules, name, billing, service_months, gift_days, trial_days, quantity, unit_amount, discount_amount, promotion_name, line_total").eq("order_id", id).order("sort_order"),
     supabase.from("order_deliverables").select("id, label, target_qty, scheduled_qty, done_qty, auto_source").eq("order_id", id).order("sort_order").order("created_at"),
     supabase.from("payments").select("id, kind, method, amount, status, account_last5, paid_on, note, created_at, confirmed_at").eq("order_id", id).order("created_at"),
@@ -33,6 +33,7 @@ export default async function CasePage({ params }: { params: Promise<{ slug: str
     supabase.from("delivery_items").select("id, kind, title, made_on, delivered_on, how, note, legacy_ref").eq("order_id", id).order("delivered_on", { ascending: true, nullsFirst: false }).order("title"),
     // 社群行銷沒開通或沒權限時，RLS 讀不到，自然是空的
     supabase.from("social_accounts").select("id, username, platform, provider").eq("order_id", id).order("username"),
+    supabase.from("work_batches").select("id, brand, account, made_at").eq("tenant_id", ctx.tenant.id).eq("order_id", id).order("made_at", { ascending: false, nullsFirst: false }),
   ]);
   const c = (Array.isArray(o.customers) ? o.customers[0] : o.customers) as { name: string } | null;
   const st = ORDER_STATUS[o.status];
@@ -107,6 +108,11 @@ export default async function CasePage({ params }: { params: Promise<{ slug: str
           {(socialAccs ?? []).length ? (
             <p className="m-0 px-5 md:px-6 pt-4 text-[13px] text-muted-foreground">
               圖文從<Link href={`/app/${slug}/social`} className="underline underline-offset-4">社群排程</Link>自動算：{(socialAccs ?? []).map((a) => a.username).join("、")}。服務期內的貼文才算，一篇投多個帳號只算一篇；平台回報發布成功才算完成。
+            </p>
+          ) : null}
+          {(works ?? []).length ? (
+            <p className="m-0 px-5 md:px-6 pt-3 text-[13px] text-muted-foreground">
+              作品檔案：{(works ?? []).map((w, i) => <span key={w.id}>{i ? "、" : ""}<Link href={`/app/${slug}/social/works/${w.id}`} className="underline underline-offset-4">{w.brand || w.account}{w.made_at ? ` ${formatDate(w.made_at.slice(0, 10))}` : ""}</Link></span>)}
             </p>
           ) : null}
           {(deliverables ?? []).map((d) => {
