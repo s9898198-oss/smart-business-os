@@ -170,35 +170,28 @@ export function Shell({
           ) : null}
         </div>
 
-        <div className="mx-3 mb-3 p-2 rounded-[14px] flex items-center gap-2.5 hover:bg-hover state-transition">
-          {/* 左下角：商家標誌＋名稱（不顯示 Email，滑鼠移上去才看得到登入帳號） */}
-          <span className="flex items-center gap-2.5 min-w-0 flex-1" title={footerNote ? `登入帳號：${footerNote}` : undefined}>
-            <WorkspaceMark name={workspace} logoUrl={logoUrl} color={primaryColor} size={32} />
-            <span className="flex flex-col min-w-0">
-              <span className="text-[14px] font-semibold leading-tight break-words line-clamp-2" title={workspace}>{workspace}</span>
-              <span className="text-[12px] text-muted-foreground truncate leading-tight mt-0.5">{roleLabel}</span>
+        {/* 左下角：商家標誌＋完整名稱一行顯示；切換、深淺、登出放在名稱下面。不顯示 Email（滑鼠移上去才看得到登入帳號） */}
+        <div className="mx-3 mb-3 px-2.5 py-2.5 rounded-[14px] flex items-start gap-3">
+          <span className="pt-0.5" title={footerNote ? `登入帳號：${footerNote}` : undefined}>
+            <WorkspaceMark name={workspace} logoUrl={logoUrl} color={primaryColor} size={36} />
+          </span>
+          <span className="flex flex-col min-w-0 flex-1">
+            <span className="text-[15px] font-semibold leading-tight whitespace-nowrap overflow-hidden text-ellipsis" title={workspace}>{workspace}</span>
+            <span className="text-[12px] text-muted-foreground leading-tight mt-0.5 truncate">{roleLabel}</span>
+            <span className="flex items-center gap-1 mt-1.5 -ml-1.5">
+              {canSwitch ? (
+                <Link href="/select" className="size-8 inline-flex items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-ring state-transition" aria-label="切換工作區" title="切換工作區">
+                  <ChevronsUpDown size={16} strokeWidth={1.8} aria-hidden="true" />
+                </Link>
+              ) : null}
+              <ThemeToggle className="size-8" />
+              <form action="/auth/logout" method="post" className="flex">
+                <button className="size-8 inline-flex items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-ring state-transition" aria-label="登出" title="登出">
+                  <LogOut size={16} strokeWidth={1.8} aria-hidden="true" />
+                </button>
+              </form>
             </span>
           </span>
-          {canSwitch ? (
-            <Link
-              href="/select"
-              className="size-9 inline-flex items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-ring state-transition"
-              aria-label="切換工作區"
-              title="切換工作區"
-            >
-              <ChevronsUpDown size={16} strokeWidth={1.8} aria-hidden="true" />
-            </Link>
-          ) : null}
-          <ThemeToggle />
-          <form action="/auth/logout" method="post">
-            <button
-              className="size-9 inline-flex items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-ring state-transition"
-              aria-label="登出"
-              title="登出"
-            >
-              <LogOut size={16} strokeWidth={1.8} aria-hidden="true" />
-            </button>
-          </form>
         </div>
       </nav>
 

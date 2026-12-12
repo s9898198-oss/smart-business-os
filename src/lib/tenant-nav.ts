@@ -10,7 +10,7 @@ const PLATFORM_ONLY = new Set(["knowledge"]);
  * 這裡沒寫的，就用功能目錄裡的簡短說明。
  */
 const LOCKED_PITCH: Record<string, string> = {
-  booking: "讓顧客 24 小時隨時預約、選擇服務及指定人員，自動完成預約與提醒，系統依照班表自動安排，讓你忙碌時也能持續接單。",
+  booking: "24 小時開放預約，自選服務與人員，系統自動提醒。",
 };
 
 /** 依「商家授權 × 角色權限」組出選單。伺服器端仍會再檢查一次，選單只是體驗。 */
