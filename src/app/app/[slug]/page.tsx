@@ -9,13 +9,6 @@ import { createClient } from "@/lib/supabase/server";
 import { MonthlyNumbers, type Pnl } from "./order/monthly-numbers";
 import { shiftMonth } from "@/lib/finance/month-detail";
 
-/** 台北日期字串加天數（YYYY-MM-DD） */
-function addDays(ymd: string, days: number) {
-  const d = new Date(ymd + "T00:00:00Z");
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
-
 export const metadata = { title: "今日總覽" };
 
 export default async function TenantHome({ params }: { params: Promise<{ slug: string }> }) {
@@ -27,10 +20,6 @@ export default async function TenantHome({ params }: { params: Promise<{ slug: s
   const rows = ctx.modules
     .map((m) => ({ m, e: ctx.entitlements.find((x) => x.module_key === m.key) }))
     .filter(({ e }) => e && e.status !== "suspended");
-
-  const soon = addDays(today, 30);
-  const expiredCount = rows.filter(({ e }) => e!.expires_on && e!.expires_on < today).length;
-  const soonCount = rows.filter(({ e }) => e!.expires_on && e!.expires_on >= today && e!.expires_on <= soon).length;
 
   // 本月經營數字（業主 12/13：要出現在今日總覽）：有開「報價與案件」、而且有看營收權限的人才看得到
   const month = today.slice(0, 7);
@@ -69,11 +58,7 @@ export default async function TenantHome({ params }: { params: Promise<{ slug: s
         </Section>
       ) : null}
 
-      <StatStrip stats={[
-        { label: "已開通功能", value: rows.length - expiredCount },
-        { label: "30 天內到期", value: soonCount, tone: "warn", note: soonCount ? "記得續約" : "目前沒有" },
-        { label: "已到期", value: expiredCount, tone: "danger", note: expiredCount ? "請聯絡我們續約" : "目前沒有" },
-      ]} />
+      {/* 業主 12/13：「已開通功能／30 天內到期／已到期」那排數字目前不需要，拿掉；每個功能卡片上仍看得到到期日 */}
 
       {!pnl ? (
         <Panel className="px-5 py-4 md:px-6 flex gap-3">
