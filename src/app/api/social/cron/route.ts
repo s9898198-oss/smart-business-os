@@ -1,6 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { socialConfig, syncEnabled } from "@/lib/social/sync";
 import { inboxConfig, syncMeta } from "@/lib/inbox/sync";
+import { dailyCheck } from "@/lib/integrations/store";
 
 /**
  * 每天一次的保底同步（Vercel 排程，免費版一天一次）。平常靠打開「社群排程」「粉專訊息」頁自動更新。
@@ -28,6 +29,9 @@ export async function GET(req: Request) {
     const it = await tenantId(ib.tenantSlug);
     if (it && ib.token) out.meta = await syncMeta(admin, it);
   } catch (e) { out.meta = fail(e); }
+
+  // 商家自己連結的 IG：權杖快到期自動續期、失效的標出來讓商家重新授權
+  try { out.integrations = await dailyCheck(admin); } catch (e) { out.integrations = fail(e); }
 
   return Response.json({ ok: true, ...out });
 }
