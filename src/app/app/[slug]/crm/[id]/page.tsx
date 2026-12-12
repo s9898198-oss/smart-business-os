@@ -11,9 +11,9 @@ import { addIdentity, addNote, addTask, recordConsent, setIdentityStatus, setSta
 
 const KIND_LABEL: Record<string, string> = { created: "建立", note: "備註", stage: "階段", identity: "管道", consent: "同意", task: "追蹤", quote: "報價", order: "訂單", payment: "收款" };
 
-export default async function CustomerPage({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<{ dup?: string }> }) {
+export default async function CustomerPage({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<{ dup?: string; caseFailed?: string }> }) {
   const { slug, id } = await params;
-  const { dup } = await searchParams;
+  const { dup, caseFailed } = await searchParams;
   const gate = await moduleGate(slug, "crm");
   const base = `/app/${slug}/crm`;
   if (!gate.ok) return (<><div className="px-5 md:px-0"><PageHeader eyebrow={gate.ctx.tenant.name} title="客戶" /></div><Panel><EmptyState title={gate.title} body={gate.body} /></Panel></>);
@@ -53,6 +53,7 @@ export default async function CustomerPage({ params, searchParams }: { params: P
           description={[c.company, c.phone, c.email].filter(Boolean).join("・") || undefined}
           actions={c.status === "archived" ? <Status kind="muted">已封存</Status> : undefined} />
       </div>
+      {caseFailed ? <div className="px-5 md:px-0"><Notice kind="warn">客戶已建立，但案件沒有建成功（可能是金額或權限問題）。請到「報價與案件」為這位客戶新增案件。</Notice></div> : null}
       {dup ? <div className="px-5 md:px-0"><Notice kind="warn">客戶已建立，但你填的管道帳號已經屬於另一位客人，所以沒有綁定。系統不會自動合併，請確認是不是同一人。</Notice></div> : null}
 
       <Panel className="px-5 md:px-6 py-4">

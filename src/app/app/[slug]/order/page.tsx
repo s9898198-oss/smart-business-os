@@ -185,10 +185,9 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
             <div className="grid gap-3 md:grid-cols-3">
               <L label="案件名稱" className="md:col-span-2"><Input name="title" required maxLength={80} placeholder="品牌短影音｜方案三" /></L>
               <L label="金額（元）"><Input name="amount" required inputMode="decimal" placeholder="39990" /></L>
-              <L label="客戶">
-                <Select name="customerId" defaultValue=""><option value="">新客戶（填右邊）</option>{(customers ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>
+              <L label="客戶" className="md:col-span-2" hint="新客戶請先到「客戶 → 新增客戶」建立，那裡也可以直接選方案建案件">
+                <Select name="customerId" required defaultValue="">{[<option key="" value="" disabled>選擇客戶</option>, ...(customers ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)]}</Select>
               </L>
-              <L label="新客戶名稱" hint="上面沒選才需要填"><Input name="newCustomer" maxLength={80} /></L>
               <L label="簽約日"><Input name="signedOn" type="date" required defaultValue={today} /></L>
               <L label="準備天數" hint="從簽約隔天起算"><Input name="workDays" inputMode="numeric" defaultValue={25} /></L>
               <L label="怎麼算"><Select name="dayMode" defaultValue="business">{Object.entries(DAY_MODE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></L>

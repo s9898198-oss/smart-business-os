@@ -6,6 +6,8 @@ import { authorizeTenantAction, type TenantContext } from "@/lib/tenant";
 import { createClient } from "@/lib/supabase/server";
 import { writeAudit } from "@/lib/audit";
 import type { FormResult } from "@/components/ui/action-form";
+import { formatMoney, parseMoney } from "@/lib/pricing";
+import { todayTaipei } from "@/components/ui/misc";
 
 /**
  * 客戶資料的伺服器動作。三道防線：這裡先檢查「角色可用客戶＋授權有效」→ 以使用者身分寫入（RLS 再擋）→ 寫操作紀錄。
@@ -39,12 +41,54 @@ const readCustomer = (f: FormData) => customerSchema.safeParse({
   name: str(f, "name"), company: str(f, "company"), phone: str(f, "phone"), email: str(f, "email"), source: str(f, "source"), note: str(f, "note"),
 });
 
+/**
+ * 新增客戶（唯一的建客戶入口）：每一格都選填。
+ * 名字沒填就用暱稱 → 電話 → 管道帳號 → 公司代替；地區寫在備註第一行。
+ * 有選方案或填了服務內容＋金額 → 同時建立案件（需要開通「報價與案件」）。
+ */
 export async function createCustomer(_: FormResult, form: FormData): Promise<FormResult> {
   const { slug, r } = await auth(form, "crm.customer");
   if (!r.ok) return { ok: false, message: r.message };
-  const p = readCustomer(form);
+  const channel = str(form, "channel");
+  const externalId = str(form, "externalId");
+  const displayName = str(form, "displayName").slice(0, 80);
+  const region = str(form, "region").slice(0, 30);
+  const name = (str(form, "name") || displayName || str(form, "phone") || externalId || str(form, "company") || "未命名客戶").slice(0, 80);
+  const rawNote = str(form, "note");
+  const p = customerSchema.safeParse({
+    name, company: str(form, "company"), phone: str(form, "phone"), email: str(form, "email"), source: str(form, "source"),
+    note: region ? `地區：${region}${rawNote ? `\n${rawNote}` : ""}` : rawNote,
+  });
   if (!p.success) return { ok: false, message: p.error.issues[0].message };
+
+  // 服務內容：先檢查，避免客戶建好了案件卻失敗
+  const planId = str(form, "planId");
+  const caseTitleInput = str(form, "caseTitle");
+  const amountInput = str(form, "amount");
+  const wantsCase = !!planId || !!caseTitleInput || !!amountInput;
+  let amountOverride: number | null = null;
+  if (amountInput) {
+    amountOverride = parseMoney(amountInput);
+    if (amountOverride === null) return { ok: false, message: "成交金額格式不正確" };
+  }
+  const signedOn = /^\d{4}-\d{2}-\d{2}$/.test(str(form, "signedOn")) ? str(form, "signedOn") : todayTaipei();
   const supabase = await createClient();
+  let casePlan: { title: string; amount: number; deliverables: unknown; serviceMonths: number | null } | null = null;
+  if (wantsCase) {
+    if (!r.ctx.activeModules.has("order") || !r.ctx.permissions.has("module.order")) return { ok: false, message: "建立案件需要開通「報價與案件」；不選服務內容就可以只建客戶" };
+    if (planId) {
+      const { data: plan } = await supabase.from("price_plans").select("name, amount, service_months, products!inner(name, deliverables)")
+        .eq("tenant_id", r.ctx.tenant.id).eq("id", planId).maybeSingle();
+      if (!plan) return { ok: false, message: "找不到這個方案，請重新整理再選" };
+      const prod = (Array.isArray(plan.products) ? plan.products[0] : plan.products) as { name: string; deliverables: unknown } | null;
+      casePlan = { title: (caseTitleInput || `${prod?.name ?? ""}｜${plan.name}`).slice(0, 80), amount: amountOverride ?? (plan.amount as number), deliverables: prod?.deliverables ?? [], serviceMonths: plan.service_months };
+    } else {
+      if (!caseTitleInput) return { ok: false, message: "請選方案，或寫服務內容" };
+      if (amountOverride === null) return { ok: false, message: "沒有選方案時，請填成交金額" };
+      casePlan = { title: caseTitleInput.slice(0, 80), amount: amountOverride, deliverables: [], serviceMonths: null };
+    }
+  }
+
   const stageId = str(form, "stageId") || null;
   const { data, error } = await supabase.from("customers")
     .insert({ ...p.data, tenant_id: r.ctx.tenant.id, stage_id: stageId, owner_id: r.ctx.user.id, created_by: r.ctx.user.id })
@@ -52,21 +96,29 @@ export async function createCustomer(_: FormResult, form: FormData): Promise<For
   if (error || !data) return { ok: false, message: "資料庫拒絕這次新增" };
 
   // 一起填了管道帳號 → 直接綁定
-  const channel = str(form, "channel");
-  const externalId = str(form, "externalId");
+  let dup = false;
   if (channel && externalId) {
     const { error: e } = await supabase.from("customer_identities").insert({
-      tenant_id: r.ctx.tenant.id, customer_id: data.id, channel, external_id: externalId, display_name: str(form, "displayName").slice(0, 80), created_by: r.ctx.user.id,
+      tenant_id: r.ctx.tenant.id, customer_id: data.id, channel, external_id: externalId, display_name: displayName, created_by: r.ctx.user.id,
     });
-    if (e?.code === "23505") {
-      await audit(r.ctx, "crm.customer", data.id, `新增客戶「${p.data.name}」（管道帳號已屬於其他客人，未綁定）`);
-      revalidatePath(`/app/${slug}/crm`, "layout");
-      redirect(`/app/${slug}/crm/${data.id}?dup=1`);
-    }
+    if (e?.code === "23505") dup = true;
   }
-  await audit(r.ctx, "crm.customer", data.id, `新增客戶「${p.data.name}」`, null, p.data);
+  await audit(r.ctx, "crm.customer", data.id, `新增客戶「${p.data.name}」${dup ? "（管道帳號已屬於其他客人，未綁定）" : ""}`, null, p.data);
+
+  // 同時建立案件
+  let caseFailed = "";
+  if (casePlan) {
+    const { data: orderId, error: oe } = await supabase.rpc("create_manual_order", {
+      p_customer: data.id, p_title: casePlan.title, p_amount: casePlan.amount, p_signed_on: signedOn, p_work_days: 25,
+      p_deliverables: casePlan.deliverables, p_day_mode: "business", p_holidays: [], p_service_months: casePlan.serviceMonths,
+    });
+    if (oe || !orderId) caseFailed = "1";
+    else await writeAudit({ tenantId: r.ctx.tenant.id, actorId: r.ctx.user.id, actorEmail: r.ctx.user.email, action: "order.create", targetType: "order", targetId: orderId as string, summary: `新增客戶時建立案件「${casePlan.title}」${formatMoney(casePlan.amount)}` });
+  }
   revalidatePath(`/app/${slug}/crm`, "layout");
-  redirect(`/app/${slug}/crm/${data.id}`);
+  revalidatePath(`/app/${slug}/order`, "layout");
+  const qs = [dup ? "dup=1" : "", caseFailed ? "caseFailed=1" : ""].filter(Boolean).join("&");
+  redirect(`/app/${slug}/crm/${data.id}${qs ? `?${qs}` : ""}`);
 }
 
 export async function updateCustomer(_: FormResult, form: FormData): Promise<FormResult> {

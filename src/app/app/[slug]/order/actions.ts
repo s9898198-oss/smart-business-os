@@ -148,14 +148,9 @@ export async function createManualOrder(_: FormResult, form: FormData): Promise<
   if (deliverables === null) return { ok: false, message: "交付內容格式：「短影音 30、圖文 30」" };
   const supabase = await createClient();
 
-  let customerId = str(form, "customerId");
-  const newName = str(form, "newCustomer");
-  if (!customerId) {
-    if (!newName) return { ok: false, message: "請選擇客戶，或輸入新客戶名稱" };
-    const { data: c, error } = await supabase.from("customers").insert({ tenant_id: r.ctx.tenant.id, name: newName.slice(0, 80), created_by: r.ctx.user.id }).select("id").single();
-    if (error || !c) return { ok: false, message: "新增客戶失敗（需要開通「客戶」功能）" };
-    customerId = c.id;
-  }
+  // 新客戶一律從「客戶 → 新增客戶」建立（那裡也能直接選方案建案件），這裡只選現有客戶
+  const customerId = str(form, "customerId");
+  if (!customerId) return { ok: false, message: "請選擇客戶；新客戶請先到「客戶 → 新增客戶」" };
   const { data, error } = await supabase.rpc("create_manual_order", {
     p_customer: customerId, p_title: str(form, "title"), p_amount: amount, p_signed_on: signedOn, p_work_days: workDays, p_deliverables: deliverables,
     p_day_mode: prep.dayMode, p_holidays: prep.holidays, p_service_months: prep.serviceMonths,
