@@ -40,7 +40,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   const stages = open.map((o) => dueLabel(left.get(o.id), o.due_on, o, today).stage);
   const count = (k: string) => stages.filter((x) => x === k).length;
   const overdue = count("overdue"), dueToday = count("today"), r3 = count("r3"), r7 = count("r7");
-  const p = (pnl.data as { income: number; cost: number; profit: number; new_orders: number }[] | null)?.[0];
+  const p = (pnl.data as { income: number; cost: number; profit: number; new_orders: number; company: number }[] | null)?.[0];
   const prevMonth = (() => { const d = new Date(`${month}-01T00:00:00+08:00`); d.setMonth(d.getMonth() - 1); return d.toISOString().slice(0, 7); })();
   const nextMonth = (() => { const d = new Date(`${month}-15T00:00:00+08:00`); d.setMonth(d.getMonth() + 1); return d.toISOString().slice(0, 7); })();
   const tabLink = (key: string, label: string, n: number) => (
@@ -53,10 +53,11 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
     <>
       {header}
       {canMoney && p ? (
-        <Section title={`${Number(month.slice(5))} 月經營數字`} aside={<span className="flex gap-3"><Link href={`${base}/shares?month=${month}`} className="underline underline-offset-4">分潤報表</Link><Link href={`${base}?month=${prevMonth}&tab=${tab}`} className="underline underline-offset-4">上個月</Link>{month < today.slice(0, 7) ? <Link href={`${base}?month=${nextMonth}&tab=${tab}`} className="underline underline-offset-4">下個月</Link> : null}</span>}>
+        <Section title={`${Number(month.slice(5))} 月經營數字`} aside={<span className="flex gap-3"><Link href={`${base}/expenses?month=${month}`} className="underline underline-offset-4">公司費用</Link><Link href={`${base}/shares?month=${month}`} className="underline underline-offset-4">分潤報表</Link><Link href={`${base}?month=${prevMonth}&tab=${tab}`} className="underline underline-offset-4">上個月</Link>{month < today.slice(0, 7) ? <Link href={`${base}?month=${nextMonth}&tab=${tab}`} className="underline underline-offset-4">下個月</Link> : null}</span>}>
           <StatStrip stats={[
             { label: "收入（確認入帳）", value: formatMoney(p.income) },
-            { label: "成本", value: formatMoney(p.cost) },
+            { label: "案件成本", value: formatMoney(p.cost) },
+            { label: "公司費用", value: formatMoney(p.company ?? 0) },
             { label: "利潤", value: formatMoney(p.profit), tone: p.profit < 0 ? "danger" : undefined },
             { label: "新案件", value: p.new_orders },
           ]} />

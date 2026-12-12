@@ -6,6 +6,7 @@ import { EmptyState, PageHeader, Panel, Section, StatStrip, Status, formatDate, 
 import { Input, Select } from "@/components/ui/field";
 import { ActionForm, L, Textarea } from "@/components/ui/action-form";
 import { describePlan, formatMoney, moneyInputValue, type Billing } from "@/lib/pricing";
+import { allocateShared } from "@/lib/finance/allocate";
 import { addCost, addDeliveryItem, addPayment, cancelOrder, saveDeliverable, setBuyer, setDelivered, setDeliveryItem, setPaymentStatus, updateOrder, voidCost } from "../actions";
 import { DAY_MODE, ORDER_STATUS, PAYMENT_KIND, PAYMENT_METHOD, PAYMENT_STATUS, dueLabel } from "../labels";
 
@@ -37,7 +38,18 @@ export default async function CasePage({ params }: { params: Promise<{ slug: str
   const st = ORDER_STATUS[o.status];
   const today = todayTaipei();
   const due = dueLabel(left as number | null, o.due_on, o, today);
-  const costTotal = (costs ?? []).filter((x) => x.status === "active").reduce((s, x) => s + x.amount, 0);
+  // 公司費用：直接歸這個案件的，加上多案共用按服務天數攤到這案的（跟公司費用頁同一套算法）
+  const [{ data: direct }, { data: sharedExp }, { data: allOrders }] = canMoney
+    ? await Promise.all([
+        supabase.from("company_expenses").select("id, vendor, kind, paid_on, amount").eq("tenant_id", ctx.tenant.id).eq("order_id", id).eq("status", "paid").neq("kind", "topup").order("paid_on"),
+        supabase.from("company_expenses").select("id, vendor, kind, paid_on, amount").eq("tenant_id", ctx.tenant.id).eq("allocation", "shared").eq("status", "paid").eq("assumed", false).neq("kind", "topup"),
+        supabase.from("orders").select("id, signed_on, due_on, service_start_on, service_end_on").eq("tenant_id", ctx.tenant.id).neq("status", "cancelled"),
+      ])
+    : [{ data: [] as { id: string; vendor: string; kind: string; paid_on: string; amount: number }[] }, { data: [] as { id: string; vendor: string; kind: string; paid_on: string; amount: number }[] }, { data: [] as { id: string; signed_on: string | null; due_on: string | null; service_start_on: string | null; service_end_on: string | null }[] }];
+  const sharedRows = allocateShared((sharedExp ?? []).map((e) => ({ id: e.id, amount: e.amount, paid_on: e.paid_on })), allOrders ?? []).rows.filter((r) => r.orderId === id);
+  const expName = new Map((sharedExp ?? []).map((e) => [e.id, e.vendor || e.kind]));
+  const companyShare = (direct ?? []).reduce((s, x) => s + x.amount, 0) + sharedRows.reduce((s, r) => s + r.amount, 0);
+  const costTotal = (costs ?? []).filter((x) => x.status === "active").reduce((s, x) => s + x.amount, 0) + companyShare;
   const holidays = (o.holidays ?? []) as string[];
   const active = o.status !== "cancelled";
   // 我們公司賣系統給商家：付清後自動開通
@@ -207,6 +219,18 @@ export default async function CasePage({ params }: { params: Promise<{ slug: str
                   <span className="text-[13px] text-muted-foreground">{formatDate(x.spent_on)}{x.note ? `・${x.note}` : ""}</span>
                 </span>
                 {x.status === "active" ? <ActionForm action={voidCost} hidden={{ slug, id: x.id }} submit="作廢" kind="ghost" /> : <Status kind="muted">已作廢</Status>}
+              </div>
+            ))}
+            {(direct ?? []).map((x) => (
+              <div key={x.id} className="flex flex-wrap items-center justify-between gap-3 px-5 md:px-6 py-3 border-b border-border">
+                <span className="flex flex-col"><span className="font-medium">{x.vendor || "公司費用"}　<span className="tabular-nums">{formatMoney(x.amount)}</span></span><span className="text-[13px] text-muted-foreground">{formatDate(x.paid_on)}・公司費用直接歸這案</span></span>
+                <Link href={`${base}/expenses?month=${x.paid_on.slice(0, 7)}`} className="text-[13px] underline underline-offset-4">公司費用</Link>
+              </div>
+            ))}
+            {sharedRows.map((r) => (
+              <div key={`${r.expenseId}-${r.month}`} className="flex flex-wrap items-center justify-between gap-3 px-5 md:px-6 py-3 border-b border-border">
+                <span className="flex flex-col"><span className="font-medium">{expName.get(r.expenseId)}（分攤）　<span className="tabular-nums">{formatMoney(r.amount)}</span></span><span className="text-[13px] text-muted-foreground">{r.month} 服務 {r.days} 天／當月全部 {r.totalDays} 天{r.provisional ? "・暫定" : ""}</span></span>
+                <Link href={`${base}/expenses?month=${r.month}`} className="text-[13px] underline underline-offset-4">公司費用</Link>
               </div>
             ))}
             <div className="px-5 md:px-6 py-4">
