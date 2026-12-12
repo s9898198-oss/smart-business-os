@@ -31,10 +31,11 @@ export function buildTenantNav(ctx: TenantContext) {
     : [];
 
   const home: NavItem = { href: base, label: "今日總覽", icon: "home", exact: true };
-  // 客戶底下有子選單：客戶名單、粉專訊息（同一個授權，跟著客戶一起顯示或隱藏）
+  // 客戶底下有子選單：客戶名單、新增客戶、粉專訊息（同一個授權，跟著客戶一起顯示或隱藏）
   const subMenus: Record<string, NavItem[]> = {
     crm: [
       { href: `${base}/crm`, label: "客戶名單", icon: "crm" },
+      { href: `${base}/crm/new`, label: "新增客戶", icon: "add" },
       { href: `${base}/crm/inbox`, label: "粉專訊息", icon: "chat" },
     ],
   };
