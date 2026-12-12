@@ -7,7 +7,9 @@ import { NavIcon } from "@/components/shell";
 import { cn } from "@/lib/cn";
 import { createClient } from "@/lib/supabase/server";
 import { MonthlyNumbers, type Pnl } from "./order/monthly-numbers";
-import { shiftMonth } from "@/lib/finance/month-detail";
+import { casesByMonth, shiftMonth } from "@/lib/finance/month-detail";
+import { formatMoney } from "@/lib/pricing";
+import { loadTodos } from "@/lib/home/todos";
 
 export const metadata = { title: "今日總覽" };
 
@@ -27,18 +29,16 @@ export default async function TenantHome({ params }: { params: Promise<{ slug: s
   const canMoney = ctx.activeModules.has("order") && ctx.permissions.has("module.order") && ctx.permissions.has("revenue.manage");
   const pnl = canMoney ? ((await (await createClient()).rpc("monthly_pnl", { p_tenant: ctx.tenant.id, p_month: `${month}-01` })).data as Pnl[] | null)?.[0] ?? null : null;
 
-  // 待處理（業主 12/13：從總覽點待處理 → 直接看到那些項目，處理完一鍵回來）
+  // 業主 12/13：「每月案件」跟「待處理」互換位置 → 今日總覽放每月案件，待處理移到「報價與案件」頁
   const db = await createClient();
   const canOrders = ctx.activeModules.has("order") && ctx.permissions.has("module.order");
-  const canCrm = ctx.activeModules.has("crm") && ctx.permissions.has("module.crm");
-  const [unpaidRes, followRes] = await Promise.all([
-    canOrders ? db.from("orders").select("id", { count: "exact", head: true }).eq("tenant_id", ctx.tenant.id).in("status", ["pending", "partial"]).is("delivered_at", null) : null,
-    canCrm ? db.from("follow_up_tasks").select("id", { count: "exact", head: true }).eq("tenant_id", ctx.tenant.id).eq("status", "open").lte("due_on", today) : null,
-  ]);
-  const todos = [
-    ...(unpaidRes ? [{ label: "待收款案件", value: `${unpaidRes.count ?? 0} 件`, note: unpaidRes.count ? "還沒收齊款" : "都收齊了", href: `/app/${slug}/order?todo=unpaid`, tone: unpaidRes.count ? ("warn" as const) : undefined }] : []),
-    ...(followRes ? [{ label: "今天要追蹤", value: `${followRes.count ?? 0} 位`, note: followRes.count ? "含逾期" : "目前沒有", href: `/app/${slug}/crm?todo=followup`, tone: followRes.count ? ("warn" as const) : undefined }] : []),
-  ];
+  const signedOrders = canOrders ? (await db.from("orders").select("status, signed_on, created_at, total").eq("tenant_id", ctx.tenant.id).limit(5000)).data ?? [] : [];
+  const allMonths = canOrders ? casesByMonth(signedOrders, month, 36) : [];
+  const months = allMonths.slice(0, 6), older = allMonths.slice(6).filter((m) => m.count > 0);
+  const monthName = (m: string) => (m.slice(0, 4) === month.slice(0, 4) ? `${Number(m.slice(5))} 月` : `${m.slice(0, 4)} 年 ${Number(m.slice(5))} 月`);
+  const orderBase = `/app/${slug}/order`;
+  // 沒開「報價與案件」的人看不到那頁，待處理（今天要追蹤）就留在這裡
+  const todos = canOrders ? [] : await loadTodos(db, ctx, slug, today, "home");
 
   return (
     <>
@@ -51,8 +51,20 @@ export default async function TenantHome({ params }: { params: Promise<{ slug: s
         </Section>
       ) : null}
 
-      {/* 業主 12/13：先看本月經營數字，待處理放在數字正下方、功能到期那排上方 */}
-      {todos.length ? (
+      {/* 業主 12/13：先看本月經營數字，每月案件放在數字正下方（跟待處理互換位置）；點某個月 → 報價與案件只看那個月簽的案件 */}
+      {canOrders ? (
+        <Section title="每月案件" aside={canMoney ? <span className="flex gap-3"><Link href={`${orderBase}/expenses`} className="underline underline-offset-4">公司費用</Link><Link href={`${orderBase}/shares`} className="underline underline-offset-4">分潤報表</Link></span> : "依簽約日"}>
+          <StatStrip stats={months.map((m) => ({
+            label: monthName(m.month), value: `${m.count} 件`, note: m.count ? `簽約 ${formatMoney(m.total)}` : "沒有新簽",
+            href: `${orderBase}?month=${m.month}`,
+          }))} />
+          {older.length ? (
+            <p className="m-0 px-5 md:px-0 text-[13px] text-muted-foreground">更早：{older.map((m, i) => (
+              <span key={m.month}>{i ? "・" : ""}<Link href={`${orderBase}?month=${m.month}`} className="underline underline-offset-4">{monthName(m.month)}（{m.count} 件）</Link></span>
+            ))}</p>
+          ) : null}
+        </Section>
+      ) : todos.length ? (
         <Section title="待處理">
           <StatStrip stats={todos} />
         </Section>

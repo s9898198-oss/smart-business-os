@@ -9,17 +9,18 @@ import { cn } from "@/lib/cn";
 import { createQuote } from "./actions";
 import { ORDER_STATUS, QUOTE_STATUS, dueLabel, type Deliverable } from "./labels";
 import { loadCaseSocial } from "@/lib/social/case-posts";
-import { casesByMonth, taipeiDay } from "@/lib/finance/month-detail";
+import { taipeiDay } from "@/lib/finance/month-detail";
+import { loadTodos } from "@/lib/home/todos";
 
 export default async function OrderPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ tab?: string; month?: string; todo?: string }> }) {
   const { slug } = await params;
   const sp = await searchParams;
   const gate = await moduleGate(slug, "order");
   const base = `/app/${slug}/order`;
-  // 業主 12/13：從今日總覽點「待收款案件」→ 標題就是待收款案件、下面直接列出來；處理完一筆按返回接著下一筆
+  // 業主 12/13：點這頁上方「待收款案件」→ 標題就是待收款案件、下面直接列出來；處理完一筆按返回接著下一筆
   const todo = sp.todo === "unpaid" ? "unpaid" : null;
   const header = todo
-    ? <div className="px-5 md:px-0"><PageHeader back={{ href: `/app/${slug}`, label: "今日總覽" }} title="待收款案件" description="還沒收齊款的進行中案件（未收款、部分收款）。點一筆記收款，處理完按返回接著下一筆。" /></div>
+    ? <div className="px-5 md:px-0"><PageHeader back={{ href: base, label: "報價與案件" }} title="待收款案件" description="還沒收齊款的進行中案件（未收款、部分收款）。點一筆記收款，處理完按返回接著下一筆。" /></div>
     : <div className="px-5 md:px-0"><PageHeader eyebrow={gate.ctx.tenant.name} title="報價與案件" description="報價成交後自動變成案件；新客戶在「新增客戶」選服務內容也會直接建立案件。準備期從簽約隔天起算，剩 7 天、剩 3 天、到期當天會提醒。" /></div>;
   if (!gate.ok) return (<>{header}<Panel><EmptyState title={gate.title} body={gate.body} /></Panel></>);
   const { ctx } = gate;
@@ -27,7 +28,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   const canMoney = ctx.permissions.has("revenue.manage");
   const today = todayTaipei();
   const thisMonth = today.slice(0, 7);
-  // 業主 12/13：這頁不放經營數字（今日總覽有），改成「每月案件」，點某個月只看那個月簽的案件
+  // 業主 12/13：這頁不放經營數字（今日總覽有）；點今日總覽「每月案件」的某個月 → 這頁只看那個月簽的案件
   const pick = /^\d{4}-(0[1-9]|1[0-2])$/.test(sp.month ?? "") ? sp.month! : null;
   const supabase = await createClient();
 
@@ -49,9 +50,8 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   }));
   // 社群發布狀況（綁了社群帳號的案件才有；沒有社群權限時讀不到，自然不顯示）
   const signedMonth = (o: { signed_on: string | null; created_at: string }) => (o.signed_on ?? taipeiDay(o.created_at)).slice(0, 7);
-  // 最近 6 個月放成一排格子；更早、有案件的月份放在下面一行小字
-  const allMonths = casesByMonth(orders ?? [], thisMonth, 36);
-  const months = allMonths.slice(0, 6), older = allMonths.slice(6).filter((m) => m.count > 0);
+  // 待處理（待收款案件、今天要追蹤）：業主 12/13 要求跟「每月案件」互換，放在這頁最上面
+  const todos = await loadTodos(supabase, ctx, slug, today, "order");
   const picked = pick ? (orders ?? []).filter((o) => o.status !== "cancelled" && signedMonth(o) === pick).sort((a, b) => (a.signed_on ?? "").localeCompare(b.signed_on ?? "")) : [];
   const monthName = (m: string) => (m.slice(0, 4) === thisMonth.slice(0, 4) ? `${Number(m.slice(5))} 月` : `${m.slice(0, 4)} 年 ${Number(m.slice(5))} 月`);
   const unpaid = open.filter((o) => o.status === "pending" || o.status === "partial");
@@ -123,17 +123,12 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   return (
     <>
       {header}
-      <Section title="每月案件" aside={canMoney ? <span className="flex gap-3"><Link href={`${base}/expenses`} className="underline underline-offset-4">公司費用</Link><Link href={`${base}/shares`} className="underline underline-offset-4">分潤報表</Link></span> : "依簽約日"}>
-        <StatStrip stats={months.map((m) => ({
-          label: monthName(m.month), value: `${m.count} 件`, note: m.count ? `簽約 ${formatMoney(m.total)}` : "沒有新簽",
-          href: pick === m.month ? base : `${base}?month=${m.month}`, active: pick === m.month,
-        }))} />
-        {older.length ? (
-          <p className="m-0 px-5 md:px-0 text-[13px] text-muted-foreground">更早：{older.map((m, i) => (
-            <span key={m.month}>{i ? "・" : ""}<Link href={`${base}?month=${m.month}`} className={cn("underline underline-offset-4", pick === m.month && "text-foreground font-medium")}>{monthName(m.month)}（{m.count} 件）</Link></span>
-          ))}</p>
-        ) : null}
-      </Section>
+      {/* 業主 12/13：「待處理」跟「每月案件」互換位置 → 這頁放待處理，每月案件移到今日總覽 */}
+      {todos.length ? (
+        <Section title="待處理" aside={canMoney ? <span className="flex gap-3"><Link href={`${base}/expenses`} className="underline underline-offset-4">公司費用</Link><Link href={`${base}/shares`} className="underline underline-offset-4">分潤報表</Link></span> : undefined}>
+          <StatStrip stats={todos} />
+        </Section>
+      ) : null}
       {overdue || dueToday || r3 || r7 ? (
         <div className="px-5 md:px-0 flex flex-wrap gap-3 text-[14px]">
           {overdue ? <Status kind="danger">{overdue} 件準備期逾期</Status> : null}
