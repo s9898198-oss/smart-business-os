@@ -22,7 +22,8 @@ type Post = { id: string; provider: string; caption: string; scheduled_at: strin
 export default async function SocialPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const gate = await moduleGate(slug, "social");
-  const header = <div className="px-5 md:px-0"><PageHeader eyebrow={gate.ctx.tenant.name} title="社群排程" description="從 Post for Me、Buffer 讀回帳號、排程與每個帳號的發布結果。這裡只讀，不會建立或重排貼文，真正發文仍由原本的排程執行。" /></div>;
+  const header = <div className="px-5 md:px-0"><PageHeader eyebrow={gate.ctx.tenant.name} title="社群排程" description="從 Post for Me、Buffer 讀回帳號、排程與每個帳號的發布結果。這裡只讀，不會建立或重排貼文，真正發文仍由原本的排程執行。"
+    actions={gate.ok ? <Link href={`/app/${slug}/social/works`} className="inline-flex items-center h-10 px-4 rounded-[12px] border border-border bg-surface text-[14px] font-semibold hover:bg-hover">作品檔案</Link> : undefined} /></div>;
   if (!gate.ok) return (<>{header}<Panel><EmptyState title={gate.title} body={gate.body} /></Panel></>);
   const { ctx } = gate;
   const cfg = socialConfig();
