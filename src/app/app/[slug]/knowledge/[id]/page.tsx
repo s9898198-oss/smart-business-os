@@ -1,0 +1,113 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { createClient } from "@/lib/supabase/server";
+import { moduleGate } from "@/lib/module-gate";
+import { EmptyState, PageHeader, Panel, Section, Status, Tag, formatDateTime } from "@/components/ui/misc";
+import { ActionForm } from "@/components/ui/action-form";
+import { setKnowledgeStatus } from "../actions";
+import { KnowledgeForm } from "../knowledge-form";
+import { ORIGIN_LABEL, STATUS_LABEL, VERIFY_LABEL } from "../labels";
+
+type Source = { type?: string; ref?: string; date?: string; excerpt?: string };
+
+export default async function KnowledgeItemPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
+  const { slug, id } = await params;
+  const gate = await moduleGate(slug, "knowledge");
+  const base = `/app/${slug}/knowledge`;
+  if (!gate.ok) return (<><div className="px-5 md:px-0"><PageHeader eyebrow={gate.ctx.tenant.name} title="知識庫" /></div><Panel><EmptyState title={gate.title} body={gate.body} /></Panel></>);
+  const { ctx } = gate;
+  const manage = ctx.permissions.has("knowledge.manage");
+  const supabase = await createClient();
+  const { data: k } = await supabase.from("knowledge_items")
+    .select("id, code, title, content, applies_when, rationale, outcome, origin, status, verification, owner_only, tags, sources, confidence, version, legacy_ref, approved_at, created_at, updated_at")
+    .eq("tenant_id", ctx.tenant.id).eq("id", id).maybeSingle();
+  if (!k) notFound();
+  const { data: versions } = manage
+    ? await supabase.from("knowledge_versions").select("version, snapshot, change_reason, created_at").eq("item_id", id).order("version", { ascending: false })
+    : { data: [] };
+  const sources = (k.sources ?? []) as Source[];
+  const block = (label: string, text: string) => text ? (
+    <div className="grid gap-1"><span className="text-[13px] text-muted-foreground">{label}</span><p className="m-0 whitespace-pre-wrap text-[15px] leading-relaxed">{text}</p></div>
+  ) : null;
+
+  return (
+    <>
+      <div className="px-5 md:px-0">
+        <PageHeader eyebrow={<Link href={base} className="hover:underline underline-offset-4">知識庫</Link>} title={k.title}
+          description={`${k.code ? `${k.code}・` : ""}${ORIGIN_LABEL[k.origin]}・第 ${k.version} 版・更新於 ${formatDateTime(k.updated_at)}${k.legacy_ref ? "・從均祐企業搬過來" : ""}`} />
+      </div>
+
+      <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_18rem] md:items-start">
+        <Section title="內容">
+          <Panel className="px-5 md:px-6 py-5 grid gap-4">
+            {block("內容", k.content)}
+            {block("什麼時候用", k.applies_when)}
+            {block("為什麼這樣決定", k.rationale)}
+            {block("後來結果", k.outcome)}
+            {(k.tags as string[]).length ? <div className="flex flex-wrap gap-1.5">{(k.tags as string[]).map((x) => <Link key={x} href={`${base}?tag=${encodeURIComponent(x)}`}><Tag>{x}</Tag></Link>)}</div> : null}
+            {sources.length ? (
+              <div className="grid gap-1 text-[13px] text-muted-foreground">
+                <span>來源</span>
+                {sources.map((s, i) => <span key={i}>{[s.ref, s.date].filter(Boolean).join("・")}{s.excerpt ? `：「${s.excerpt}」` : ""}</span>)}
+              </div>
+            ) : null}
+          </Panel>
+        </Section>
+
+        <Section title="狀態">
+          <Panel className="px-5 py-4 grid gap-3 text-[14px]">
+            <span className="flex flex-wrap items-center gap-2">
+              <Status kind={k.status === "active" ? "ok" : k.status === "draft" ? "warn" : "muted"}>{STATUS_LABEL[k.status]}</Status>
+              <Status kind={k.verification === "verified" ? "ok" : "muted"}>{VERIFY_LABEL[k.verification]}</Status>
+              {k.owner_only ? <Status kind="warn">只有老闆看得到</Status> : <Status kind="muted">全公司看得到</Status>}
+            </span>
+            {k.approved_at ? <span className="text-[13px] text-muted-foreground">確認生效：{formatDateTime(k.approved_at)}</span> : null}
+            {manage ? (
+              <div className="flex flex-wrap gap-2">
+                {k.status !== "active" ? <ActionForm action={setKnowledgeStatus} hidden={{ slug, id, status: "active" }} submit="確認生效" kind="primary" inline /> : null}
+                {k.status === "active" ? <ActionForm action={setKnowledgeStatus} hidden={{ slug, id, status: "retired" }} submit="停用" inline /> : null}
+                {k.status === "retired" ? <ActionForm action={setKnowledgeStatus} hidden={{ slug, id, status: "draft" }} submit="改回待確認" inline /> : null}
+              </div>
+            ) : null}
+            {manage ? <p className="m-0 text-[13px] text-muted-foreground">停用不會刪除，隨時可以再確認生效。</p> : null}
+          </Panel>
+        </Section>
+      </div>
+
+      {manage ? (
+        <>
+          <Section title="修改">
+            <Panel className="px-5 md:px-6 py-4">
+              <details>
+                <summary className="cursor-pointer font-semibold text-[14px]">修改這條知識（舊內容會自動留一版）</summary>
+                <div className="mt-4"><KnowledgeForm slug={slug} k={{ ...k, tags: k.tags as string[] }} /></div>
+              </details>
+            </Panel>
+          </Section>
+          <Section title="歷史版本" aside={`目前是第 ${k.version} 版`}>
+            <Panel>
+              {!(versions ?? []).length ? <EmptyState title="還沒有改過" body="改了內容之後，舊的內容會留在這裡。" /> : (
+                <ul className="m-0 p-0 list-none">
+                  {(versions ?? []).map((v) => {
+                    const snap = v.snapshot as { title?: string; content?: string };
+                    return (
+                      <li key={v.version} className="border-b border-border last:border-b-0 px-5 md:px-6 py-3.5">
+                        <details>
+                          <summary className="cursor-pointer text-[14px]"><span className="font-medium">第 {v.version} 版</span><span className="text-muted-foreground">・{formatDateTime(v.created_at)}{v.change_reason ? `・${v.change_reason}` : ""}</span></summary>
+                          <div className="mt-2 grid gap-1 text-[14px]">
+                            {snap.title ? <span className="font-medium">{snap.title}</span> : null}
+                            {snap.content ? <p className="m-0 whitespace-pre-wrap text-muted-foreground">{snap.content}</p> : null}
+                          </div>
+                        </details>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </Panel>
+          </Section>
+        </>
+      ) : null}
+    </>
+  );
+}

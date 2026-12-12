@@ -6,6 +6,7 @@ import { EmptyState, PageHeader, Panel, Section, Status, formatDateTime } from "
 import { migrationTenantSlug } from "@/lib/legacy/config";
 import { CasesImport } from "./cases-import";
 import { ExpensesImport } from "./expenses-import";
+import { KnowledgeImport } from "./knowledge-import";
 
 export const metadata = { title: "均祐企業搬遷" };
 
@@ -20,11 +21,13 @@ export default async function MigratePage({ params }: { params: Promise<{ slug: 
   const supabase = await createClient();
   const t = ctx.tenant.id;
   const canMoney = ctx.permissions.has("revenue.manage");
-  const [social, legacyOrders, inbox, legacyExp] = await Promise.all([
+  const canKnow = ctx.activeModules.has("knowledge") && ctx.permissions.has("knowledge.manage");
+  const [social, legacyOrders, inbox, legacyExp, legacyKnow] = await Promise.all([
     ctx.activeModules.has("social") ? supabase.from("social_sync_runs").select("provider, finished_at, ok").eq("tenant_id", t).eq("ok", true).order("started_at", { ascending: false }).limit(1).maybeSingle() : Promise.resolve({ data: null }),
     supabase.from("orders").select("id", { count: "exact", head: true }).eq("tenant_id", t).neq("legacy_ref", ""),
     supabase.from("inbox_sync_runs").select("started_at, note").eq("tenant_id", t).eq("source", "legacy").order("started_at", { ascending: false }).limit(1).maybeSingle(),
     canMoney ? supabase.from("company_expenses").select("id", { count: "exact", head: true }).eq("tenant_id", t).neq("legacy_ref", "") : Promise.resolve({ count: 0 }),
+    canKnow ? supabase.from("knowledge_items").select("id", { count: "exact", head: true }).eq("tenant_id", t).neq("legacy_ref", "") : Promise.resolve({ count: 0 }),
   ]);
   const need = (k: string) => ctx.activeModules.has(k);
   const step = (n: number, title: string, status: React.ReactNode, body: React.ReactNode) => (
@@ -49,7 +52,10 @@ export default async function MigratePage({ params }: { params: Promise<{ slug: 
             {step(4, "公司費用與訂閱", (legacyExp.count ?? 0) > 0 ? <Status kind="ok">已搬 {legacyExp.count} 筆支出</Status> : <Status kind="muted">還沒搬</Status>,
               !need("order") ? "需要先開通「報價與案件」。" : !canMoney ? "需要「合作夥伴與分潤設定」權限。" :
                 <>先做第 2 步，歸某一案的支出才找得到案件。搬完到<Link href={`/app/${slug}/order/expenses`} className="underline underline-offset-4 mx-1">公司費用</Link>頁核對。<div className="mt-3"><ExpensesImport slug={slug} /></div></>)}
-            {step(5, "知識庫、作品檔案", <Status kind="muted">製作中</Status>, "接下來會一項一項加進來。")}
+            {step(5, "知識庫", (legacyKnow.count ?? 0) > 0 ? <Status kind="ok">已搬 {legacyKnow.count} 條</Status> : <Status kind="muted">還沒搬</Status>,
+              !need("knowledge") ? "需要先請平台管理員開通「知識庫」。" : !canKnow ? "需要「管理知識庫」權限。" :
+                <>搬完到<Link href={`/app/${slug}/knowledge`} className="underline underline-offset-4 mx-1">知識庫</Link>核對。<div className="mt-3"><KnowledgeImport slug={slug} /></div></>)}
+            {step(6, "作品檔案", <Status kind="muted">製作中</Status>, "接下來會加進來。")}
           </ol>
         </Panel>
       </Section>
