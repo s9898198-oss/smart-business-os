@@ -7,6 +7,9 @@ import { bestPromotion, formatMoney, moneyInputValue, type Promotion } from "@/l
 import { PlanFields } from "./plan-fields";
 import { createCustomer } from "../actions";
 
+/** 台灣縣市（北到南、再到離島），最後是海外 */
+const REGIONS = ["台北市", "新北市", "基隆市", "桃園市", "新竹市", "新竹縣", "苗栗縣", "台中市", "彰化縣", "南投縣", "雲林縣", "嘉義市", "嘉義縣", "台南市", "高雄市", "屏東縣", "宜蘭縣", "花蓮縣", "台東縣", "澎湖縣", "金門縣", "連江縣", "海外"];
+
 export const metadata = { title: "新增客戶" };
 
 /**
@@ -64,7 +67,13 @@ export default async function NewCustomerPage({ params }: { params: Promise<{ sl
                 </Select>
               </L>
               <L label="管道帳號" hint="例：IG 帳號 ming.wang；同一帳號只能屬於一位客人"><Input name="externalId" maxLength={200} autoCapitalize="off" /></L>
-              <L label="地區"><Input name="region" maxLength={30} placeholder="台北市" /></L>
+              <L label="地區">
+                {/* 業主 12/13：地區用選的，不用打字 */}
+                <Select name="region" defaultValue="">
+                  <option value="">不填</option>
+                  {REGIONS.map((r) => <option key={r} value={r}>{r}</option>)}
+                </Select>
+              </L>
               <L label="公司／店名"><Input name="company" maxLength={80} /></L>
               <L label="Email"><Input name="email" type="email" maxLength={120} autoCapitalize="off" /></L>
               <L label="來源"><Input name="source" maxLength={40} placeholder="IG 廣告、朋友介紹" /></L>
