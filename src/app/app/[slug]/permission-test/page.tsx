@@ -8,7 +8,8 @@ export const metadata = { title: "權限測試" };
 export default async function PermissionTestPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const ctx = await getTenantContext(slug);
-  if (!ctx) notFound();
+  // 開發用頁面（業主 12/13：商家不用）：上線環境只有平台自己的工作區打得開；本機開發時照常開放，給 scripts/e2e/acceptance.mjs 驗收用
+  if (!ctx || (!ctx.tenant.isPlatform && process.env.NODE_ENV !== "development")) notFound();
   return (
     <>
       <div className="px-5 md:px-0"><PageHeader eyebrow={`目前身分：${ctx.role.name}`} title="權限測試" /></div>

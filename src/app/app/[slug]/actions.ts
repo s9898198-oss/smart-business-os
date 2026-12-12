@@ -45,8 +45,8 @@ export async function updateSettings(_: ActionResult, form: FormData): Promise<A
     name: z.string().trim().min(1, "請輸入商家名稱").max(80),
     phone: z.union([z.literal(""), phoneSchema]),
     email: z.union([z.literal(""), z.email("Email 格式不正確")]),
-    color: z.string().regex(/^#[0-9a-fA-F]{6}$/, "主色格式不正確"),
-  }).safeParse({ name: form.get("name"), phone: String(form.get("phone") ?? "").trim(), email: String(form.get("email") ?? "").trim(), color: form.get("color") });
+    color: z.string().regex(/^#[0-9a-fA-F]{6}$/, "主色格式不正確").optional(),
+  }).safeParse({ name: form.get("name"), phone: String(form.get("phone") ?? "").trim(), email: String(form.get("email") ?? "").trim(), color: form.get("color") ?? undefined });
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0].message };
 
   const supabase = await createClient();
@@ -54,8 +54,10 @@ export async function updateSettings(_: ActionResult, form: FormData): Promise<A
   const { data, error } = await supabase.from("tenants").update(after).eq("id", ctx.tenant.id).select("id");
   if (error || !data?.length) return { ok: false, message: "資料庫拒絕這次修改" };
 
-  const branding: { primary_color: string; logo_path?: string } = { primary_color: parsed.data.color };
-  const file = form.get("logo") as File | null;
+  // 主色、標誌只有平台自己的工作區能在這裡改（業主 12/13：商家不需要這個功能；商家的由平台後台設定）
+  const canBrand = ctx.tenant.isPlatform;
+  const branding: { primary_color?: string; logo_path?: string } = canBrand && parsed.data.color ? { primary_color: parsed.data.color } : {};
+  const file = canBrand ? (form.get("logo") as File | null) : null;
   if (file && file.size > 0) {
     const ext = LOGO_TYPES[file.type];
     if (!ext || file.size > 512 * 1024) return { ok: false, message: "標誌只接受 500 KB 以內的 PNG、JPG 或 WebP" };
@@ -64,11 +66,11 @@ export async function updateSettings(_: ActionResult, form: FormData): Promise<A
     if (upErr) return { ok: false, message: "標誌上傳失敗" };
     branding.logo_path = path;
   }
-  await supabase.from("tenant_branding").update(branding).eq("tenant_id", ctx.tenant.id);
+  if (Object.keys(branding).length) await supabase.from("tenant_branding").update(branding).eq("tenant_id", ctx.tenant.id);
   await writeAudit({
     tenantId: ctx.tenant.id, actorId: ctx.user.id, actorEmail: ctx.user.email, action: "tenant.update", targetType: "tenant", targetId: ctx.tenant.id,
     summary: "修改商家設定",
-    before: { name: ctx.tenant.name, contact_phone: ctx.tenant.contactPhone, contact_email: ctx.tenant.contactEmail, primary_color: ctx.tenant.primaryColor },
+    before: { name: ctx.tenant.name, contact_phone: ctx.tenant.contactPhone, contact_email: ctx.tenant.contactEmail, ...(branding.primary_color ? { primary_color: ctx.tenant.primaryColor } : {}) },
     after: { ...after, ...branding },
   });
   revalidatePath(`/app/${slug}`, "layout");
