@@ -14,7 +14,7 @@ process.env.META_LOGIN_CONFIG_ID = "cfg_test";
 process.env.INSTAGRAM_WEBHOOK_VERIFY_TOKEN = "verify_test_token";
 
 import { decryptSecret, encryptSecret, redact } from "@/lib/integrations/crypto";
-import { MAX_ATTEMPTS, parseInstagramPayload, processInstagramWebhook, processQueue, verifySignature } from "@/lib/integrations/ig-webhook";
+import { MAX_ATTEMPTS, messageSentAt, parseInstagramPayload, parseInstagramWebhook, processInstagramWebhook, processQueue, verifySignature } from "@/lib/integrations/ig-webhook";
 import { AccountTakenError, DifferentAccountError, assertAvailable, dailyCheck, disconnect, getToken, saveConnection, stopReceiving, type Integration } from "@/lib/integrations/store";
 import { igAuthorizeUrl, type IgFetch } from "@/lib/integrations/instagram";
 import { GET as webhookGet, POST as webhookPost } from "@/app/api/instagram/webhook/route";
@@ -136,6 +136,35 @@ describe("基本元件", () => {
     });
     expect(ev.map((e) => [e.mid, e.contactId, e.direction, e.body])).toEqual([["m1", "cust", "in", "請問價格"], ["m2", "cust", "out", "您好"], ["m3", "cust", "in", "（圖片）"]]);
     expect(parseInstagramPayload({ object: "page", entry: [{ id: "acc", messaging: [{ sender: { id: "x" }, message: { mid: "z", text: "hi" } }] }] })).toEqual([]);
+  });
+});
+
+describe("私訊原始發送時間", () => {
+  const NOW = Date.UTC(2026, 11, 12, 12, 0, 0);
+  it("只認那一則訊息自己的 timestamp（毫秒或秒都可以）", () => {
+    expect(messageSentAt(NOW - 60_000, NOW)).toBe(new Date(NOW - 60_000).toISOString());
+    expect(messageSentAt(Math.floor((NOW - 60_000) / 1000), NOW)).toBe(new Date(Math.floor((NOW - 60_000) / 1000) * 1000).toISOString());
+    expect(messageSentAt(String(NOW - 1000), NOW)).toBe(new Date(NOW - 1000).toISOString());
+    expect(messageSentAt(NOW + 5 * 60_000, NOW)).toBe(new Date(NOW + 5 * 60_000).toISOString());   // 時鐘差幾分鐘可接受
+  });
+  it("沒有、不是數字、0、負數、早於 2010 年、比現在晚超過 10 分鐘 → 無法確認", () => {
+    for (const bad of [undefined, null, "", "abc", "12e5", NaN, Infinity, 0, -1, Date.UTC(2009, 0, 1), NOW + 11 * 60_000, NOW + 86400_000, {}, [NOW]]) {
+      expect(messageSentAt(bad, NOW)).toBeNull();
+    }
+  });
+  it("缺少發送時間的私訊不會用通知時間（entry.time）或現在時間代替：不列入要存的訊息，只計數；正常的照常", () => {
+    const parsed = parseInstagramWebhook({ object: "instagram", entry: [
+      { id: "acc1", time: NOW, messaging: [
+        { sender: { id: "c1" }, recipient: { id: "acc1" }, message: { mid: "no_ts", text: "沒有時間" } },
+        { sender: { id: "c1" }, recipient: { id: "acc1" }, timestamp: "not-a-time", message: { mid: "bad_ts", text: "亂碼時間" } },
+        { sender: { id: "acc1" }, recipient: { id: "c1" }, message: { mid: "no_ts_echo", text: "回聲沒時間", is_echo: true } },
+        { sender: { id: "c2" }, recipient: { id: "acc1" }, timestamp: NOW - 1000, message: { mid: "ok", text: "正常" } },
+        { sender: { id: "c1" }, recipient: { id: "acc1" }, read: { mid: "ok" } },
+      ] },
+      { id: "acc2", time: NOW, messaging: [{ sender: { id: "c3" }, recipient: { id: "acc2" }, timestamp: NOW + 86400_000, message: { mid: "future", text: "未來時間" } }] },
+    ] }, NOW);
+    expect(parsed.events.map((e) => [e.mid, e.sentAt])).toEqual([["ok", new Date(NOW - 1000).toISOString()]]);
+    expect(parsed.untimed).toEqual([{ accountId: "acc1", count: 3 }, { accountId: "acc2", count: 1 }]);
   });
 });
 
@@ -266,6 +295,26 @@ describe("Webhook 網址", () => {
     expect(await good.json()).toEqual({ ok: true, queued: 1 });
     const { count: one } = await admin.from("inbox_messages").select("id", { count: "exact", head: true }).eq("tenant_id", tA).eq("external_id", uniq("mid_sig"));
     expect(one).toBe(1);
+  });
+
+  it("缺少發送時間的私訊：回 200（Meta 重送也一樣沒有時間），不放進待處理區、不存、不建客戶；同一則通知裡正常的照存", async () => {
+    stubMeta(liveMeta());
+    const [noTs, ok, who] = [uniq("mid_route_no_ts"), uniq("mid_route_ok"), uniq("igsid_route_no_ts")];
+    const body = JSON.stringify({ object: "instagram", entry: [{ id: IG_A, time: now(), messaging: [
+      { sender: { id: who }, recipient: { id: IG_A }, message: { mid: noTs, text: "沒有發送時間" } },
+      { sender: { id: uniq("igsid_route_ok") }, recipient: { id: IG_A }, timestamp: now(), message: { mid: ok, text: "正常" } },
+    ] }] });
+    const res = await post(body);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, queued: 1 });
+    expect(await queueRow(noTs)).toBeNull();
+    expect((await admin.from("inbox_messages").select("id", { count: "exact", head: true }).eq("external_id", noTs)).count).toBe(0);
+    expect((await admin.from("customer_identities").select("id", { count: "exact", head: true }).eq("external_id", who)).count).toBe(0);
+    expect((await admin.from("inbox_messages").select("id", { count: "exact", head: true }).eq("tenant_id", tA).eq("external_id", ok)).count).toBe(1);
+    const { data: link } = await admin.from("tenant_integrations").select("status, last_error").eq("tenant_id", tA).single();
+    expect(link).toMatchObject({ status: "connected" });
+    expect(link!.last_error).toContain("1 則 IG 私訊缺少原始發送時間");
+    await admin.from("tenant_integrations").update({ last_error: "" }).eq("tenant_id", tA);
   });
 
   it("Meta 暫時連不到：仍馬上回 200（Meta 不會停用通知），私訊留在待處理區、不寫進任何一家；Meta 恢復後補存，不漏訊", async () => {
@@ -441,6 +490,37 @@ describe("撤銷授權與 IG 轉移：新私訊不會再存進原商家", () => 
     expect(await contactRows(tE, uniq("igsid_late"))).toEqual({ threads: 0, customers: 0 });
     expect(await contactRows(tE, uniq("igsid_new"))).toEqual({ threads: 1, customers: 1 });
     expect(await contactRows(tG, uniq("igsid_new"))).toEqual({ threads: 0, customers: 0 });
+  });
+
+  it("IG 轉移後收到缺少發送時間的私訊：不拿通知時間代替，不進新商家也不進原商家、不建客戶，只提醒新商家去 IG 查看", async () => {
+    const [noTs, fresh, who] = [uniq("mid_transfer_no_ts"), uniq("mid_transfer_ok"), uniq("igsid_transfer_no_ts")];
+    const payload = { object: "instagram", entry: [{ id: IG_Y, time: now(), messaging: [
+      { sender: { id: who }, recipient: { id: IG_Y }, message: { mid: noTs, text: "可能是轉移前傳給舊店的" } },
+      { sender: { id: uniq("igsid_transfer_ok") }, recipient: { id: IG_Y }, timestamp: now(), message: { mid: fresh, text: "正常私訊" } },
+    ] }] };
+    const r = await processInstagramWebhook(admin, payload, { fetcher: liveMeta() });
+    expect(r).toMatchObject({ events: 1, untimed: 1, saved: 1, tooOld: 0, pending: 0 });
+    expect([await msgCount(tE, noTs), await msgCount(tG, noTs)]).toEqual([0, 0]);
+    expect([await contactRows(tE, who), await contactRows(tG, who)]).toEqual([{ threads: 0, customers: 0 }, { threads: 0, customers: 0 }]);
+    expect(await queueRow(noTs)).toBeNull();
+    expect(await msgCount(tE, fresh)).toBe(1);
+    const e = await status(tE);
+    expect(e.status).toBe("connected");
+    expect(e.last_error).toContain("缺少原始發送時間");
+    expect((await status(tG)).last_error).not.toContain("缺少原始發送時間");   // 原商家（已中斷）不會收到任何提醒
+  });
+
+  it("資料庫這一層也擋：待處理區不收沒有發送時間的列；寫入函式遇到沒有發送時間的私訊不存、不建客戶（不需要新的 SQL）", async () => {
+    const q = await admin.from("ig_webhook_queue").insert({ account_id: IG_Y, mid: uniq("mid_db_no_ts"), contact_id: "x", direction: "in", body: "", sent_at: null });
+    expect(q.error).toBeTruthy();
+    const e = await status(tE);
+    const who = uniq("igsid_db_no_ts");
+    const r = await admin.rpc("ig_ingest_events", { p_integration: e.id, p_tenant: tE, p_connected_at: e.connected_at, p_events: [
+      { contact: who, mid: uniq("mid_db_no_ts_1"), direction: "in", body: "x" },
+      { contact: who, mid: uniq("mid_db_no_ts_2"), direction: "in", body: "x", sent_at: null },
+    ] });
+    expect(r.data).toEqual({ added: 0, too_old: 0 });
+    expect(await contactRows(tE, who)).toEqual({ threads: 0, customers: 0 });
   });
 
   it("確認授權之後、寫入之前剛好發生轉移：這批不寫進原商家，放回待處理區重新判斷，轉移前發送的也不進新商家", async () => {

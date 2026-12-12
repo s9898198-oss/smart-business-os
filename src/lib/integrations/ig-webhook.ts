@@ -9,7 +9,7 @@ import { findByAccount, getToken, markError, stopReceiving, verifyGrant, type In
  *   * 先用 Meta 應用程式密鑰（META_APP_SECRET）核對 X-Hub-Signature-256（對原始內容算 HMAC-SHA256），對不上一律拒絕
  *   * 先放進待處理區、馬上回 200（Meta 要求 5 秒內回覆，連續失敗 1 小時會停用通知），再在背景處理
  *   * 依通知裡的 IG 帳號編號找到「唯一」連著的那一家商家，每一批都先向 Meta 確認授權，才寫進那一家
- *   * 撤銷、IG 轉移後就停止接收；轉移後只收接上之後才發送的私訊
+ *   * 撤銷、IG 轉移後就停止接收；轉移後只收接上之後才發送的私訊（只認訊息本身的發送時間，缺少就不存）
  *   * 同一則訊息（mid）只記一次：Meta 重送、同時送兩次都不會重複
  *   * 新的人傳訊息 → 自動建立客戶（商家可關掉）
  *   * 商家自己在 IG App 回覆的訊息（回聲 is_echo）記成「我們傳的」→ 用來判斷客人是否還在等回覆
@@ -30,11 +30,33 @@ type Messaging = {
 };
 const ATTACH: Record<string, string> = { image: "（圖片）", video: "（影片）", audio: "（語音）", file: "（檔案）", share: "（分享貼文）", story_mention: "（在限動提到你）", reel: "（分享 Reels）", ig_reel: "（分享 Reels）", animated_image: "（動態貼圖）", sticker: "（貼圖）" };
 
-/** 把 Meta 的通知整理成一則一則訊息；已讀、按讚、刪除等不是新訊息的通知略過 */
-export function parseInstagramPayload(payload: unknown): IgEvent[] {
+/**
+ * 私訊的原始發送時間：只認 Meta 放在那一則訊息上的 timestamp（毫秒；若是秒數就換算）。
+ * 沒有、不是數字、早於 2010 年、或比現在晚超過 10 分鐘 → 當作「無法確認」回 null。
+ * 絕不拿通知送達時間（entry.time）或現在時間代替：IG 轉移後要靠這個時間分辨私訊屬於原商家還是新商家。
+ */
+const MIN_SENT_MS = Date.UTC(2010, 0, 1);
+const MAX_SKEW_MS = 10 * 60_000;
+export function messageSentAt(raw: unknown, nowMs = Date.now()): string | null {
+  if (typeof raw !== "number" && !(typeof raw === "string" && /^\d{9,16}$/.test(raw))) return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const ms = n < 1e12 ? n * 1000 : n;
+  if (ms < MIN_SENT_MS || ms > nowMs + MAX_SKEW_MS) return null;
+  return new Date(ms).toISOString();
+}
+
+export type ParsedWebhook = { events: IgEvent[]; untimed: { accountId: string; count: number }[] };
+
+/**
+ * 把 Meta 的通知整理成一則一則訊息；已讀、按讚、刪除等不是新訊息的通知略過。
+ * 無法確認原始發送時間的私訊不放進 events（不存、不建客戶），只依 IG 帳號計數在 untimed。
+ */
+export function parseInstagramWebhook(payload: unknown, nowMs = Date.now()): ParsedWebhook {
   const p = payload as { object?: string; entry?: { id?: string; time?: number; messaging?: Messaging[] }[] };
-  if (!p || p.object !== "instagram" || !Array.isArray(p.entry)) return [];
+  if (!p || p.object !== "instagram" || !Array.isArray(p.entry)) return { events: [], untimed: [] };
   const out: IgEvent[] = [];
+  const untimed = new Map<string, number>();
   for (const entry of p.entry) {
     const account = String(entry?.id ?? "");
     for (const m of entry?.messaging ?? []) {
@@ -43,17 +65,27 @@ export function parseInstagramPayload(payload: unknown): IgEvent[] {
       const echo = !!msg.is_echo;
       const contact = String((echo ? m.recipient?.id : m.sender?.id) ?? "");
       if (!contact || contact === account) continue;
+      const sentAt = messageSentAt(m.timestamp, nowMs);
+      if (!sentAt) { untimed.set(account, (untimed.get(account) ?? 0) + 1); continue; }
       const text = (msg.text ?? "").trim();
       const extra = (msg.attachments ?? []).map((a) => ATTACH[a.type ?? ""] ?? "（附件）").join("");
-      const ts = Number(m.timestamp ?? entry.time ?? Date.now());
       out.push({
         accountId: account, contactId: contact, mid: msg.mid, direction: echo ? "out" : "in",
         body: (text || extra || (msg.is_unsupported ? "（IG 不支援顯示的訊息）" : "")).slice(0, 8000),
-        sentAt: new Date(ts < 1e12 ? ts * 1000 : ts).toISOString(),
+        sentAt,
       });
     }
   }
-  return out;
+  return { events: out, untimed: [...untimed].map(([accountId, count]) => ({ accountId, count })) };
+}
+export const parseInstagramPayload = (payload: unknown, nowMs?: number): IgEvent[] => parseInstagramWebhook(payload, nowMs).events;
+
+/** 缺少發送時間而沒有存入的私訊：只告訴「現在」連著這個 IG 的商家有幾則（不含內容），請他到 IG App 查看 */
+export async function noteUntimed(admin: SupabaseClient, untimed: ParsedWebhook["untimed"]): Promise<void> {
+  for (const { accountId, count } of untimed) {
+    const it = await findByAccount(admin, "instagram", accountId);
+    if (it) await markError(admin, it, `有 ${count} 則 IG 私訊缺少原始發送時間，為了避免存錯商家而沒有存入，請到 IG App 查看`);
+  }
 }
 
 /** 放進待處理區（同一個 IG 帳號的同一則 mid 只放一次）。只有這一步失敗才回 500 讓 Meta 重送。 */
@@ -164,13 +196,14 @@ export async function processQueue(admin: SupabaseClient, opts: { fetcher?: IgFe
   return res;
 }
 
-export type WebhookResult = { events: number; queued: number } & ProcessResult;
+export type WebhookResult = { events: number; queued: number; untimed: number } & ProcessResult;
 
 /** 收到通知：解析 → 放進待處理區 → 處理這幾個 IG 帳號的待處理私訊（測試與排程共用） */
 export async function processInstagramWebhook(admin: SupabaseClient, payload: unknown, opts: { fetcher?: IgFetch; now?: Date } = {}): Promise<WebhookResult> {
-  const events = parseInstagramPayload(payload);
+  const { events, untimed } = parseInstagramWebhook(payload);
   const queued = await enqueueEvents(admin, events);
+  await noteUntimed(admin, untimed);
   const accounts = [...new Set(events.map((e) => e.accountId))];
   const r = accounts.length ? await processQueue(admin, { ...opts, accounts }) : { saved: 0, tooOld: 0, discarded: 0, pending: 0, revoked: 0, rerouted: 0 };
-  return { events: events.length, queued, ...r };
+  return { events: events.length, queued, untimed: untimed.reduce((n, u) => n + u.count, 0), ...r };
 }

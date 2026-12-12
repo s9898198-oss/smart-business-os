@@ -1,7 +1,7 @@
 import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { igConfig } from "@/lib/integrations/instagram";
-import { enqueueEvents, parseInstagramPayload, processQueue, verifySignature } from "@/lib/integrations/ig-webhook";
+import { enqueueEvents, noteUntimed, parseInstagramWebhook, processQueue, verifySignature } from "@/lib/integrations/ig-webhook";
 
 /**
  * Instagram 私訊通知（Meta 後台的 Callback URL）。
@@ -30,15 +30,20 @@ export async function POST(req: Request) {
   let payload: unknown;
   try { payload = JSON.parse(raw); } catch { return new Response("ok", { status: 200 }); }
   const admin = createAdminClient();
+  // 缺少原始發送時間的私訊不放進待處理區（不存、不建客戶），只提醒現在連著的商家去 IG 查看
+  const { events, untimed } = parseInstagramWebhook(payload);
   let queued = 0;
   try {
-    queued = await enqueueEvents(admin, parseInstagramPayload(payload));
+    queued = await enqueueEvents(admin, events);
   } catch {
     console.error("[instagram webhook] 放進待處理區失敗");
     return new Response("retry", { status: 500 });
   }
   // 背景處理所有到期的待處理私訊（包含之前暫時失敗、到了重試時間的）
-  const work = async () => { try { await processQueue(admin); } catch { console.error("[instagram webhook] 背景處理失敗，稍後重試"); } };
+  const work = async () => {
+    try { await noteUntimed(admin, untimed); } catch { console.error("[instagram webhook] 無法記錄缺少發送時間的私訊數"); }
+    try { await processQueue(admin); } catch { console.error("[instagram webhook] 背景處理失敗，稍後重試"); }
+  };
   try { after(work); } catch { await work(); }
   return Response.json({ ok: true, queued });
 }
