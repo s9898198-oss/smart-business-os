@@ -72,10 +72,11 @@ export async function createTenant(_: AdminState, form: FormData): Promise<Admin
   await admin.from("tenant_branding").insert({ tenant_id: tenant.id, primary_color: parsed.data.color, logo_path: logo.path });
   if (modules.length) {
     const expires = oneYearLater();
-    const { error: entErr } = await supabase
-      .from("tenant_entitlements")
-      .insert(modules.map((k) => ({ tenant_id: tenant.id, module_key: k, status: "active", expires_on: expires, note: "建立商家時開通" })));
-    if (entErr) return { error: "商家已建立，但功能開通失敗：" + entErr.message };
+    // 多來源授權（D-035）：建立商家時開通＝每個功能一筆「手動開通」來源，有效狀態由資料庫統一計算
+    for (const k of modules) {
+      const { error: entErr } = await supabase.rpc("set_manual_entitlement", { p_tenant: tenant.id, p_module: k, p_enabled: true, p_expires: expires, p_note: "建立商家時開通" });
+      if (entErr) return { error: "商家已建立，但功能開通失敗：" + entErr.message };
+    }
   }
   await writeAudit({
     tenantId: tenant.id, actorId: user.id, actorEmail: user.email, action: "tenant.create", targetType: "tenant", targetId: tenant.id,
@@ -105,11 +106,10 @@ export async function updateEntitlement(_: AdminState, form: FormData): Promise<
       if (!d || d.status === "suspended") return { error: `「${mod.name}」需要先開通相依的功能` };
     }
   }
-  const row = { tenant_id: tenantId, module_key: moduleKey, status: enabled ? "active" : "suspended", expires_on: expiresOn, note };
-  const { error } = await supabase.from("tenant_entitlements").upsert(row, { onConflict: "tenant_id,module_key" });
+  // 多來源授權（D-035）：開關只管「手動開通」這一筆來源，買斷、訂閱等其他來源不受影響；有效期限由資料庫依所有來源計算
+  const { error } = await supabase.rpc("set_manual_entitlement", { p_tenant: tenantId, p_module: moduleKey, p_enabled: enabled, p_expires: expiresOn, p_note: note });
   if (error) return { error: "儲存失敗：" + error.message };
-
-  const after = { status: row.status, expires_on: expiresOn, note };
+  const after = { manual: enabled ? "active" : "cancelled", expires_on: expiresOn, note };
   await writeAudit({
     tenantId, actorId: user.id, actorEmail: user.email, action: "entitlement.update", targetType: "module", targetId: moduleKey,
     summary: `「${mod.name}」${enabled ? "開通" : "關閉"}，到期日 ${expiresOn ?? "無"}${before?.expires_on !== expiresOn && before ? `（原本 ${before.expires_on ?? "無"}）` : ""}`,

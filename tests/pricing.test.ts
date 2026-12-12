@@ -1,6 +1,6 @@
 /** 價格計算單元測試（不需要資料庫）。 */
 import { describe, expect, it } from "vitest";
-import { applyPromotion, bestPromotion, bundleAllocationGap, formatMoney, parseMoney, parsePercent, shareAmount, type Promotion } from "@/lib/pricing";
+import { applyPromotion, describePlan, bestPromotion, bundleAllocationGap, formatMoney, parseMoney, parsePercent, shareAmount, type Promotion } from "@/lib/pricing";
 
 const promo = (o: Partial<Promotion>): Promotion => ({ id: "p", name: "x", kind: "percent", value: 1000, product_id: null, starts_on: null, ends_on: null, status: "active", ...o });
 
@@ -47,5 +47,13 @@ describe("組合與分潤", () => {
   });
   it("網站 39,800 分潤 50% → 19,900", () => {
     expect(shareAmount(3980000, { share_type: "percent", value: 5000 })).toBe(1990000);
+  });
+});
+
+describe("方案說明", () => {
+  it("買斷不限期不顯示加送天數；有期限才顯示", () => {
+    expect(describePlan({ billing: "one_time", service_months: null, gift_days: 30, trial_days: 0 })).not.toContain("加送");
+    expect(describePlan({ billing: "one_time", service_months: 3, gift_days: 30, trial_days: 0 })).toContain("加送 30 天");
+    expect(describePlan({ billing: "monthly", service_months: null, gift_days: 30, trial_days: 0 })).toContain("加送 30 天");
   });
 });

@@ -282,3 +282,21 @@ export async function voidCost(_: FormResult, form: FormData): Promise<FormResul
   await audit(r.ctx, "cost.update", "order", data[0].order_id, `作廢成本 ${formatMoney(data[0].amount)}`);
   return done(slug, "已作廢");
 }
+
+// ---------------------------------------------------------------------
+// 我們公司的案件：指定付清後要開通功能的商家（只有平台管理員）
+// ---------------------------------------------------------------------
+export async function setBuyer(_: FormResult, form: FormData): Promise<FormResult> {
+  const { slug, r } = await auth(form, "order.update");
+  if (!r.ok) return { ok: false, message: r.message };
+  if (!r.ctx.tenant.isPlatform || !r.ctx.user.isPlatformAdmin) return { ok: false, message: "只有平台管理員可以設定" };
+  const orderId = str(form, "id");
+  const buyer = str(form, "buyer");
+  if (!buyer) return { ok: false, message: "請選擇商家" };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_order_buyer", { p_order: orderId, p_buyer: buyer });
+  if (error) return { ok: false, message: dbMessage(error, "設定失敗") };
+  await audit(r.ctx, "order.update", "order", orderId, "指定付清後開通功能的商家", null, { buyer_tenant_id: buyer });
+  revalidatePath(`/admin/tenants/${buyer}`);
+  return done(slug, "已設定。案件付清時會自動開通（已付清的話現在就開通了）。");
+}

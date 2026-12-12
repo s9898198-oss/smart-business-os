@@ -93,7 +93,8 @@ export function describePlan(plan: { billing: Billing; service_months: number | 
   const parts = [BILLING_LABELS[plan.billing]];
   if (plan.billing === "one_time" && plan.service_months) parts.push(`服務 ${plan.service_months} 個月`);
   if (plan.billing === "one_time" && !plan.service_months) parts.push("不限期");
-  if (plan.gift_days) parts.push(`加送 ${plan.gift_days} 天`);
+  // 買斷不限期本來就不會到期，加送天數沒有意義，不顯示（開通時也不會產生贈送）
+  if (plan.gift_days && !(plan.billing === "one_time" && !plan.service_months)) parts.push(`加送 ${plan.gift_days} 天`);
   if (plan.trial_days) parts.push(`試用 ${plan.trial_days} 天`);
   return parts.join("・");
 }

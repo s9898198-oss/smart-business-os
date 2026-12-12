@@ -6,7 +6,7 @@ import { EmptyState, PageHeader, Panel, Section, StatStrip, Status, formatDate, 
 import { Input, Select } from "@/components/ui/field";
 import { ActionForm, L, Textarea } from "@/components/ui/action-form";
 import { describePlan, formatMoney, moneyInputValue, type Billing } from "@/lib/pricing";
-import { addCost, addPayment, cancelOrder, saveDeliverable, setDelivered, setPaymentStatus, updateOrder, voidCost } from "../actions";
+import { addCost, addPayment, cancelOrder, saveDeliverable, setBuyer, setDelivered, setPaymentStatus, updateOrder, voidCost } from "../actions";
 import { ORDER_STATUS, PAYMENT_KIND, PAYMENT_METHOD, PAYMENT_STATUS, dueLabel } from "../labels";
 
 export default async function CasePage({ params }: { params: Promise<{ slug: string; id: string }> }) {
@@ -16,13 +16,13 @@ export default async function CasePage({ params }: { params: Promise<{ slug: str
   if (!gate.ok) return (<><div className="px-5 md:px-0"><PageHeader eyebrow={gate.ctx.tenant.name} title="案件" /></div><Panel><EmptyState title={gate.title} body={gate.body} /></Panel></>);
   const { ctx } = gate;
   const supabase = await createClient();
-  const { data: o } = await supabase.from("orders").select("id, code, title, status, total, list_total, discount_total, paid_total, signed_on, work_days, due_on, delivered_at, note, quote_id, customer_id, customers!orders_tenant_id_customer_id_fkey(name)")
+  const { data: o } = await supabase.from("orders").select("id, code, title, status, total, list_total, discount_total, paid_total, signed_on, work_days, due_on, delivered_at, note, quote_id, customer_id, buyer_tenant_id, customers!orders_tenant_id_customer_id_fkey(name)")
     .eq("tenant_id", ctx.tenant.id).eq("id", id).maybeSingle();
   if (!o) notFound();
   const canConfirm = ctx.permissions.has("payment.confirm");
   const canMoney = ctx.permissions.has("revenue.manage");
   const [{ data: items }, { data: deliverables }, { data: payments }, { data: costs }, { data: left }] = await Promise.all([
-    supabase.from("order_items").select("id, name, billing, service_months, gift_days, trial_days, quantity, unit_amount, discount_amount, promotion_name, line_total").eq("order_id", id).order("sort_order"),
+    supabase.from("order_items").select("id, modules, name, billing, service_months, gift_days, trial_days, quantity, unit_amount, discount_amount, promotion_name, line_total").eq("order_id", id).order("sort_order"),
     supabase.from("order_deliverables").select("id, label, target_qty, scheduled_qty, done_qty").eq("order_id", id).order("sort_order").order("created_at"),
     supabase.from("payments").select("id, kind, method, amount, status, account_last5, paid_on, note, created_at, confirmed_at").eq("order_id", id).order("created_at"),
     canMoney ? supabase.from("order_costs").select("id, spent_on, category, amount, note, status").eq("order_id", id).order("spent_on") : Promise.resolve({ data: [] }),
@@ -34,6 +34,17 @@ export default async function CasePage({ params }: { params: Promise<{ slug: str
   const costTotal = (costs ?? []).filter((x) => x.status === "active").reduce((s, x) => s + x.amount, 0);
   const today = todayTaipei();
   const active = o.status !== "cancelled";
+  // 我們公司賣系統給商家：付清後自動開通
+  const grantModules = [...new Set((items ?? []).flatMap((it) => (it.modules ?? []) as string[]))];
+  const showGrant = ctx.tenant.isPlatform && grantModules.length > 0;
+  const [{ data: tenants }, { data: grants }, { data: moduleNames }] = showGrant
+    ? await Promise.all([
+        ctx.user.isPlatformAdmin ? supabase.from("tenants").select("id, name").neq("id", ctx.tenant.id).order("name") : Promise.resolve({ data: [] as { id: string; name: string }[] }),
+        supabase.from("entitlement_sources").select("id, module_key, source_type, starts_on, expires_on, status").eq("order_id", id).order("module_key"),
+        supabase.from("modules").select("key, name"),
+      ])
+    : [{ data: [] as { id: string; name: string }[] }, { data: [] as { id: string; module_key: string; source_type: string; starts_on: string; expires_on: string | null; status: string }[] }, { data: [] as { key: string; name: string }[] }];
+  const modName = new Map((moduleNames ?? []).map((m) => [m.key, m.name]));
 
   return (
     <>
@@ -137,6 +148,34 @@ export default async function CasePage({ params }: { params: Promise<{ slug: str
               </ActionForm>
               <datalist id="cost-categories"><option value="外包剪輯" /><option value="拍攝" /><option value="廣告費" /><option value="設計" /><option value="交通" /><option value="其他" /></datalist>
             </div>
+          </Panel>
+        </Section>
+      ) : null}
+
+      {showGrant ? (
+        <Section title="付清後開通功能" aside="收款全部確認入帳後，自動開通給指定的商家">
+          <Panel className="px-5 md:px-6 py-5 flex flex-col gap-4">
+            <p className="m-0 text-[14px]">會開通：{grantModules.map((k) => modName.get(k) ?? k).join("、")}</p>
+            {(grants ?? []).length ? (
+              <ul className="m-0 p-0 list-none flex flex-col gap-1.5">
+                {(grants ?? []).map((g) => (
+                  <li key={g.id} className="text-[13px] flex flex-wrap gap-2">
+                    <Status kind={g.status === "active" ? "ok" : "muted"}>{g.status === "active" ? "已開通" : "已取消"}</Status>
+                    <span>{modName.get(g.module_key) ?? g.module_key}・{({ purchase: "買斷", gift: "贈送", trial: "試用", subscription: "訂閱", bundle: "組合方案", manual: "手動" } as Record<string, string>)[g.source_type]}・{formatDate(g.starts_on)} ～ {g.expires_on ? formatDate(g.expires_on) : "不到期"}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {o.buyer_tenant_id ? <p className="m-0 text-[14px]">開通給：{(tenants ?? []).find((t) => t.id === o.buyer_tenant_id)?.name ?? "（商家）"}</p> : null}
+            {(grants ?? []).length ? (
+              <p className="m-0 text-[13px] text-muted-foreground">已經開通，不能改成別的商家。要停用請到平台後台的商家頁。</p>
+            ) : ctx.user.isPlatformAdmin ? (
+              <ActionForm key={o.buyer_tenant_id ?? "none"} action={setBuyer} hidden={{ slug, id }} submit="儲存" inline>
+                <L label="開通給哪家商家" className="md:w-72">
+                  <Select name="buyer" defaultValue={o.buyer_tenant_id ?? ""}>{[<option key="" value="" disabled>選擇商家</option>, ...(tenants ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)]}</Select>
+                </L>
+              </ActionForm>
+            ) : <p className="m-0 text-[13px] text-muted-foreground">只有平台管理員可以指定商家。</p>}
           </Panel>
         </Section>
       ) : null}

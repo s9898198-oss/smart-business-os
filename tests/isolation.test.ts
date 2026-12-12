@@ -191,8 +191,8 @@ describe("攻擊 6：一次性連結改一個字元", () => {
 
 describe("攻擊 7：功能到期", () => {
   it("到期後無法讀寫，資料仍保留；續約後是同一筆資料", async () => {
-    // 到期日改成昨天
-    await platform.from("tenant_entitlements").update({ expires_on: taipeiDate(-1) }).eq("tenant_id", tenantA.id).eq("module_key", "booking");
+    // 到期日改成昨天（平台管理員走「手動開通」來源，不能直接改 tenant_entitlements）
+    await platform.rpc("set_manual_entitlement", { p_tenant: tenantA.id, p_module: "booking", p_enabled: true, p_expires: taipeiDate(-1), p_note: null });
     const { data: during } = await ownerA.from("module_test_records").select("id").eq("tenant_id", tenantA.id);
     expect(during ?? []).toEqual([]);
     const { data: me } = await ownerA.auth.getUser();
@@ -204,13 +204,15 @@ describe("攻擊 7：功能到期", () => {
     const { data: retained } = await platform.from("module_test_records").select("id").eq("tenant_id", tenantA.id).eq("module_key", "booking");
     expect(retained?.length).toBe(1);
     // 到期日當天仍可使用
-    await platform.from("tenant_entitlements").update({ expires_on: taipeiDate(0) }).eq("tenant_id", tenantA.id).eq("module_key", "booking");
+    await platform.rpc("set_manual_entitlement", { p_tenant: tenantA.id, p_module: "booking", p_enabled: true, p_expires: taipeiDate(0), p_note: null });
     const { data: today } = await ownerA.from("module_test_records").select("id").eq("tenant_id", tenantA.id);
     expect(today?.length).toBe(1);
     // 改回明年
-    await platform.from("tenant_entitlements").update({ expires_on: taipeiDate(365) }).eq("tenant_id", tenantA.id).eq("module_key", "booking");
+    await platform.rpc("set_manual_entitlement", { p_tenant: tenantA.id, p_module: "booking", p_enabled: true, p_expires: taipeiDate(365), p_note: null });
     const { data: after } = await ownerA.from("module_test_records").select("id, public_code, content, created_at").eq("tenant_id", tenantA.id);
-    expect(after).toEqual([{ id: recordA.id, public_code: recordA.public_code, content: "到期測試 001", created_at: recordA.created_at }]);
+    expect(after).toEqual([{ id: recordA.id, public_code: recordA.public_code, content: "到期測試 001", created_at: recordA.created_at }]);    // 平台管理員也不能繞過來源直接改有效授權
+    const { error: direct } = await platform.from("tenant_entitlements").update({ expires_on: taipeiDate(-1) }).eq("tenant_id", tenantA.id).eq("module_key", "booking");
+    expect(direct).not.toBeNull();
   });
   it("商家被停用 → 成員看不到任何資料", async () => {
     await admin.from("tenants").update({ status: "suspended" }).eq("id", tenantB.id);
