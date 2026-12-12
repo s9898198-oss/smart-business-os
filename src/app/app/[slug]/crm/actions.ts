@@ -6,7 +6,7 @@ import { authorizeTenantAction, type TenantContext } from "@/lib/tenant";
 import { createClient } from "@/lib/supabase/server";
 import { writeAudit } from "@/lib/audit";
 import type { FormResult } from "@/components/ui/action-form";
-import { formatMoney, parseMoney } from "@/lib/pricing";
+import { bestPromotion, formatMoney, parseMoney, type Promotion } from "@/lib/pricing";
 import { todayTaipei } from "@/components/ui/misc";
 
 /**
@@ -76,11 +76,17 @@ export async function createCustomer(_: FormResult, form: FormData): Promise<For
   let casePlan: { title: string; amount: number; deliverables: unknown; serviceMonths: number | null } | null = null;
   if (wantsCase) {
     if (!r.ctx.activeModules.has("order") || !r.ctx.permissions.has("module.order")) return { ok: false, message: "建立案件需要開通「報價與案件」；不選服務內容就可以只建客戶" };
-    const { data: plan } = await supabase.from("price_plans").select("name, amount, service_months, products!inner(name, deliverables)")
+    const { data: plan } = await supabase.from("price_plans").select("name, amount, service_months, product_id, products!inner(name, deliverables)")
       .eq("tenant_id", r.ctx.tenant.id).eq("id", planId).maybeSingle();
     if (!plan) return { ok: false, message: "找不到這個服務內容，請重新整理再選" };
     const prod = (Array.isArray(plan.products) ? plan.products[0] : plan.products) as { name: string; deliverables: unknown } | null;
-    casePlan = { title: `${prod?.name ?? ""}｜${plan.name}`.slice(0, 80), amount: amountOverride ?? (plan.amount as number), deliverables: prod?.deliverables ?? [], serviceMonths: plan.service_months };
+    // 沒填成交金額 → 用目前售價（有優惠就用優惠價，跟報價一樣）
+    let price = plan.amount as number;
+    if (amountOverride === null) {
+      const { data: promos } = await supabase.from("promotions").select("id, name, kind, value, product_id, starts_on, ends_on, status").eq("tenant_id", r.ctx.tenant.id).eq("status", "active");
+      price = bestPromotion(price, plan.product_id as string, (promos ?? []) as Promotion[], signedOn)?.amount ?? price;
+    }
+    casePlan = { title: `${prod?.name ?? ""}${plan.name !== "原價" ? `｜${plan.name}` : ""}`.slice(0, 80), amount: amountOverride ?? price, deliverables: prod?.deliverables ?? [], serviceMonths: plan.service_months };
   }
 
   const stageId = str(form, "stageId") || null;
