@@ -186,6 +186,7 @@ describe("跨商家與權限", () => {
 describe("同步紀錄與水位", () => {
   it("每個平台各記一筆；第二次只讀上次之後的；權杖失效時記失敗、不外洩權杖", async () => {
     process.env.META_PAGE_TOKEN = "secret-token-xyz";
+    await admin.from("social_provider_settings").insert([{ tenant_id: tB, provider: "facebook", sync_enabled: true }, { tenant_id: tB, provider: "instagram", sync_enabled: true }]);
     const routes = [meRoute,
       { match: (u: URL) => u.searchParams.get("platform") === "messenger", body: { data: [conv("s1", "psid_s", "同步客", "2026-12-12T07:00:00+0000", [["s-m1", "psid_s", "在嗎", "2026-12-12T07:00:00+0000"]])] } },
       { match: (u: URL) => u.searchParams.get("platform") === "instagram", body: { data: [] } }];
@@ -202,6 +203,35 @@ describe("同步紀錄與水位", () => {
     expect(last!.ok).toBe(false);
     expect(last!.error).not.toContain("secret-token-xyz");
     expect((await admin.from("inbox_messages").select("id", { count: "exact", head: true }).eq("tenant_id", tB).eq("external_id", "s-m1")).count).toBe(1);
+    delete process.env.META_PAGE_TOKEN;
+  });
+
+  it("FB、IG 各自的開關：IG 暫停就不問 IG；IG 出錯不影響 FB；兩個都暫停就完全不打 Meta、也不留紀錄", async () => {
+    process.env.META_PAGE_TOKEN = "secret-token-xyz";
+    const now = new Date().toISOString();   // 比水位新，才會被讀進來
+    const igBroken = [meRoute,
+      { match: (u: URL) => u.searchParams.get("platform") === "messenger", body: { data: [conv("s2", "psid_t", "第二位", now, [["s-m2", "psid_t", "你好", now]])] } },
+      { match: (u: URL) => u.searchParams.get("platform") === "instagram", body: { error: { message: "(#10) Instagram 審核中" } }, status: 400 }];
+    const r = await syncMeta(admin, tB, fakeMeta(igBroken));
+    expect(r.message).toContain("FB 1 串");
+    expect(r.message).toContain("IG 失敗");
+    expect((await admin.from("inbox_messages").select("id", { count: "exact", head: true }).eq("tenant_id", tB).eq("external_id", "s-m2")).count).toBe(1);
+
+    await admin.from("social_provider_settings").update({ sync_enabled: false }).eq("tenant_id", tB).eq("provider", "instagram");
+    calls.length = 0;
+    const r2 = await syncMeta(admin, tB, fakeMeta(igBroken));
+    expect(r2.ok).toBe(true);
+    expect(calls.some((c) => new URL(c.url).searchParams.get("platform") === "instagram")).toBe(false);
+
+    await admin.from("social_provider_settings").update({ sync_enabled: false }).eq("tenant_id", tB).eq("provider", "facebook");
+    const before = (await admin.from("inbox_sync_runs").select("id", { count: "exact", head: true }).eq("tenant_id", tB)).count;
+    calls.length = 0;
+    const r3 = await syncMeta(admin, tB, fakeMeta(igBroken));
+    expect(r3).toMatchObject({ ok: false, skipped: true });
+    expect(calls).toEqual([]);
+    expect((await admin.from("inbox_sync_runs").select("id", { count: "exact", head: true }).eq("tenant_id", tB)).count).toBe(before);
+    // 暫停不刪資料
+    expect((await admin.from("inbox_messages").select("id", { count: "exact", head: true }).eq("tenant_id", tB).eq("external_id", "s-m2")).count).toBe(1);
     delete process.env.META_PAGE_TOKEN;
   });
 });

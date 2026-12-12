@@ -12,11 +12,24 @@ export function inboxConfig() {
 const clean = (s: string) => s.replace(/access_token=[^&\s"]+/g, "access_token=***");
 
 /** 讀 Meta 新訊息（只讀），每個平台各記一筆同步紀錄；某個平台失敗時它的水位不往前，下次補抓 */
-export async function syncMeta(admin: SupabaseClient, tenantId: string, fetcher?: MetaFetch) {
+export type MetaPlatform = "facebook" | "instagram";
+export const META_PLATFORMS: MetaPlatform[] = ["facebook", "instagram"];
+
+/** FB、IG 哪些打開同步（沒有設定＝關） */
+export async function metaEnabled(admin: SupabaseClient, tenantId: string): Promise<MetaPlatform[]> {
+  const { data, error } = await admin.from("social_provider_settings").select("provider, sync_enabled").eq("tenant_id", tenantId).in("provider", META_PLATFORMS);
+  if (error) throw new Error(error.message);
+  return META_PLATFORMS.filter((p) => (data ?? []).some((r) => r.provider === p && r.sync_enabled));
+}
+
+export async function syncMeta(admin: SupabaseClient, tenantId: string, fetcher?: MetaFetch): Promise<{ ok: boolean; skipped?: boolean; message?: string; error?: string }> {
   const { token } = inboxConfig();
+  const on = await metaEnabled(admin, tenantId);
+  // FB、IG 都暫停：不打 Meta 的 API，也不留同步紀錄
+  if (!on.length) return { ok: false, skipped: true, error: "FB、IG 都暫停同步了" };
   const started = new Date().toISOString();
   const since: Record<string, string | null> = {};
-  for (const p of ["facebook", "instagram"]) {
+  for (const p of on) {
     const { data } = await admin.from("inbox_sync_runs").select("started_at").eq("tenant_id", tenantId).eq("source", "meta").eq("platform", p).eq("ok", true).order("started_at", { ascending: false }).limit(1).maybeSingle();
     since[p] = (data?.started_at as string | undefined) ?? null;
   }
@@ -25,9 +38,9 @@ export async function syncMeta(admin: SupabaseClient, tenantId: string, fetcher?
     return { ok: false, error: "伺服器還沒設定 META_PAGE_TOKEN" };
   }
   try {
-    const r = await readMeta(token, { since, fetcher });
+    const r = await readMeta(token, { since, fetcher, platforms: on });
     const out: string[] = [];
-    for (const p of ["facebook", "instagram"] as const) {
+    for (const p of on) {
       const label = p === "facebook" ? "FB" : "IG";
       const err = clean(r.errors.filter((e) => e.startsWith(label)).join("；"));
       const mine = r.threads.filter((t) => t.platform === p);
@@ -48,6 +61,9 @@ export async function syncMeta(admin: SupabaseClient, tenantId: string, fetcher?
 }
 
 export async function metaStale(admin: SupabaseClient, tenantId: string, minutes = 2) {
-  const { data } = await admin.from("inbox_sync_runs").select("started_at").eq("tenant_id", tenantId).eq("source", "meta").order("started_at", { ascending: false }).limit(1).maybeSingle();
-  return !data || Date.now() - new Date(data.started_at as string).getTime() > minutes * 60_000;
+  const { data } = await admin.from("inbox_sync_runs").select("started_at, ok, error").eq("tenant_id", tenantId).eq("source", "meta").order("started_at", { ascending: false }).limit(1).maybeSingle();
+  if (!data) return true;
+  // Meta 說呼叫太頻繁（限流）時，至少隔 1 小時才再自動試
+  const limited = data.ok === false && /\(#(4|17|32|613)\)|rate limit|too many calls/i.test(String(data.error ?? ""));
+  return Date.now() - new Date(data.started_at as string).getTime() > (limited ? Math.max(minutes, 60) : minutes) * 60_000;
 }

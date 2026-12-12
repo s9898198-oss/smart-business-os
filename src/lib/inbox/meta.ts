@@ -24,7 +24,7 @@ async function get(fetcher: MetaFetch, token: string, version: string, path: str
 
 type Conv = { id: string; updated_time?: string; participants?: { data?: { id: string; name?: string; username?: string }[] }; messages?: { data?: { id: string; message?: string; created_time?: string; from?: { id?: string } }[] } };
 
-export async function readMeta(token: string, opts: { since?: Record<string, string | null>; version?: string; fetcher?: MetaFetch } = {}): Promise<{ threads: InboxThread[]; capped: string[]; errors: string[]; notes: string[] }> {
+export async function readMeta(token: string, opts: { since?: Record<string, string | null>; version?: string; fetcher?: MetaFetch; platforms?: ("facebook" | "instagram")[] } = {}): Promise<{ threads: InboxThread[]; capped: string[]; errors: string[]; notes: string[] }> {
   const fetcher = opts.fetcher ?? (fetch as unknown as MetaFetch);
   const version = opts.version ?? process.env.META_API_VERSION ?? "v26.0";
   const me = await get(fetcher, token, version, "me", { fields: "id,name,instagram_business_account{id,username}" });
@@ -33,6 +33,7 @@ export async function readMeta(token: string, opts: { since?: Record<string, str
   const capped: string[] = [], errors: string[] = [], notes: string[] = [];
 
   for (const [platform, param] of PLATFORMS) {
+    if (opts.platforms && !opts.platforms.includes(platform)) continue;   // 暫停同步的平台：不打它的 API
     const since = opts.since?.[platform] ? new Date(opts.since[platform]!).getTime() - 10 * 60_000 : null;   // 往前多抓 10 分鐘，避免卡在邊界漏掉
     const seen = new Set<string>();
     for (const folder of platform === "instagram" ? IG_FOLDERS : [null]) {

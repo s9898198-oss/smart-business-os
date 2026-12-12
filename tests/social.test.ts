@@ -8,6 +8,7 @@ import { admin, anon, makeUser, roleId, signIn, taipeiDate, uniq } from "./helpe
 import { readBuffer, readPostForMe, summarize, type FetchLike } from "@/lib/social/providers";
 import { saveSnapshot } from "@/lib/social/store";
 import { caseAlert, postTarget } from "@/lib/social/alerts";
+import { enabledProviders, isStale, syncEnabled } from "@/lib/social/sync";
 
 let ownerA: SupabaseClient, staffA: SupabaseClient, ownerB: SupabaseClient;
 let tA: string, tB: string, orderA: string, orderB: string;
@@ -157,5 +158,73 @@ describe("案件提醒", () => {
     expect(postTarget([{ label: "短影音", target_qty: 30 }, { label: "客製化圖文", target_qty: 30 }])).toBe(30);
     expect(postTarget([{ label: "剪輯", target_qty: 5 }])).toBe(5);
     expect(postTarget([])).toBeNull();
+  });
+});
+
+describe("各平台同步開關（業主 12/12：Buffer 額度用完先暫停，Post for Me 照常）", () => {
+  let tC: string;
+  const bufferCalls: string[] = [];
+  const buffer429: FetchLike = async (url) => { bufferCalls.push(url); return { ok: false, status: 429, json: async () => ({}), text: async () => "" }; };
+  const keys = { postforme: "pfm-key", buffer: "buf-key" };
+  beforeAll(async () => {
+    tC = (await admin.from("tenants").insert({ name: "soc-c", slug: uniq("soc-c"), industry_key: "marketing_social" }).select("id").single()).data!.id as string;
+    await admin.from("tenant_entitlements").insert(["crm", "order", "social"].map((m) => ({ tenant_id: tC, module_key: m, expires_on: taipeiDate(365) })));
+  });
+
+  it("新商家預設全部關：不打任何平台的 API、不留同步紀錄", async () => {
+    calls.length = 0; bufferCalls.length = 0;
+    const r = await syncEnabled(admin, tC, "manual", { keys, fetchers: { postforme: fakeFetch(pfmRoutes()), buffer: buffer429 } });
+    expect(r).toMatchObject({ postforme: { skipped: "off" }, buffer: { skipped: "off" } });
+    expect(calls).toEqual([]);
+    expect(bufferCalls).toEqual([]);
+    expect((await admin.from("social_sync_runs").select("id").eq("tenant_id", tC)).data).toEqual([]);
+  });
+
+  it("只有老闆能切換；員工、別家都不行", async () => {
+    const uA = (await ownerA.auth.getUser()).data.user!.id;
+    expect((await ownerA.from("social_provider_settings").insert({ tenant_id: tA, provider: "postforme", sync_enabled: true, updated_by: uA })).error).toBeNull();
+    expect((await ownerA.from("social_provider_settings").insert({ tenant_id: tA, provider: "buffer", sync_enabled: false, updated_by: uA })).error).toBeNull();
+    const uS = (await staffA.auth.getUser()).data.user!.id;
+    expect((await staffA.from("social_provider_settings").update({ sync_enabled: true, updated_by: uS }).eq("tenant_id", tA).eq("provider", "buffer").select("provider")).data ?? []).toEqual([]);
+    const uB = (await ownerB.auth.getUser()).data.user!.id;
+    expect((await ownerB.from("social_provider_settings").update({ sync_enabled: true, updated_by: uB }).eq("tenant_id", tA).eq("provider", "buffer").select("provider")).data ?? []).toEqual([]);
+    expect((await ownerB.from("social_provider_settings").insert({ tenant_id: tA, provider: "facebook", sync_enabled: true, updated_by: uB })).error).not.toBeNull();
+    expect((await ownerB.from("social_provider_settings").select("provider").eq("tenant_id", tA)).data).toEqual([]);
+    expect([...(await enabledProviders(admin, tA))]).toEqual(["postforme"]);
+  });
+
+  it("Post for Me 開、Buffer 關：只讀 Post for Me，完全不連 Buffer", async () => {
+    calls.length = 0; bufferCalls.length = 0;
+    const r = await syncEnabled(admin, tA, "manual", { keys, fetchers: { postforme: fakeFetch(pfmRoutes()), buffer: buffer429 } });
+    expect(r.postforme).toMatchObject({ ok: true, accounts: 2, posts: 3 });
+    expect(r.buffer).toMatchObject({ skipped: "off" });
+    expect(bufferCalls).toEqual([]);
+  });
+
+  it("Buffer 打開但額度用完（429）：Buffer 記失敗、Post for Me 照樣成功；之後 6 小時內不自動重試", async () => {
+    await admin.from("social_provider_settings").update({ sync_enabled: true }).eq("tenant_id", tA).eq("provider", "buffer");
+    bufferCalls.length = 0;
+    const r = await syncEnabled(admin, tA, "manual", { keys, fetchers: { postforme: fakeFetch(pfmRoutes()), buffer: buffer429 } });
+    expect(r.postforme).toMatchObject({ ok: true, posts: 3 });
+    expect(r.buffer?.ok).toBe(false);
+    expect(r.buffer?.error).toContain("429");
+    expect(bufferCalls.length).toBe(1);
+    const { data: last } = await admin.from("social_sync_runs").select("id").eq("tenant_id", tA).eq("provider", "buffer").order("started_at", { ascending: false }).limit(1).single();
+    await admin.from("social_sync_runs").update({ started_at: new Date(Date.now() - 30 * 60_000).toISOString() }).eq("id", last!.id);
+    expect(await isStale(admin, tA, "buffer", 10)).toBe(false);
+    await admin.from("social_sync_runs").update({ started_at: new Date(Date.now() - 7 * 3600_000).toISOString() }).eq("id", last!.id);
+    expect(await isStale(admin, tA, "buffer", 10)).toBe(true);
+  });
+
+  it("暫停不刪資料：帳號、貼文都還在，暫停後不再打 API", async () => {
+    const before = (await admin.from("social_posts").select("id", { count: "exact", head: true }).eq("tenant_id", tA).eq("provider", "postforme")).count;
+    expect(before).toBeGreaterThan(0);
+    await admin.from("social_provider_settings").update({ sync_enabled: false }).eq("tenant_id", tA).in("provider", ["postforme", "buffer"]);
+    calls.length = 0; bufferCalls.length = 0;
+    await syncEnabled(admin, tA, "cron", { keys, fetchers: { postforme: fakeFetch(pfmRoutes()), buffer: buffer429 } });
+    expect(calls).toEqual([]);
+    expect(bufferCalls).toEqual([]);
+    expect((await admin.from("social_posts").select("id", { count: "exact", head: true }).eq("tenant_id", tA).eq("provider", "postforme")).count).toBe(before);
+    expect((await admin.from("social_accounts").select("id", { count: "exact", head: true }).eq("tenant_id", tA)).count).toBeGreaterThan(0);
   });
 });

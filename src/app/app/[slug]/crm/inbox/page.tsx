@@ -7,8 +7,8 @@ import { EmptyState, Notice, PageHeader, Panel, Section, StatStrip, Status, Tag,
 import { Input } from "@/components/ui/field";
 import { ActionForm } from "@/components/ui/action-form";
 import { cn } from "@/lib/cn";
-import { inboxConfig, metaStale, syncMeta } from "@/lib/inbox/sync";
-import { syncInboxNow } from "./actions";
+import { META_PLATFORMS, inboxConfig, metaStale, syncMeta } from "@/lib/inbox/sync";
+import { setMetaSync, syncInboxNow } from "./actions";
 import { ImportPanel } from "./import-panel";
 import { PLATFORM_LABEL, STAGE_LABEL } from "./labels";
 
@@ -29,16 +29,20 @@ export default async function InboxPage({ params, searchParams }: { params: Prom
   const mine = cfg.tenantSlug === ctx.tenant.slug;
   const canImport = mine && ctx.permissions.has("settings.manage");
 
-  // 開頁面時，距離上次同步超過 2 分鐘就在背景讀新訊息（不擋畫面）
-  if (mine && cfg.token) {
+  const supabase = await createClient();
+  const t = ctx.tenant.id;
+  const { data: switches } = await supabase.from("social_provider_settings").select("provider, sync_enabled").eq("tenant_id", t).in("provider", META_PLATFORMS);
+  const isOn = (p: string) => !!switches?.find((x) => x.provider === p)?.sync_enabled;
+  const canSwitch = ctx.permissions.has("settings.manage");
+
+  // 開頁面時，打開同步的平台距離上次超過 2 分鐘就在背景讀新訊息（不擋畫面）；FB、IG 都暫停就不打 API
+  if (mine && cfg.token && META_PLATFORMS.some(isOn)) {
     after(async () => {
       const admin = createAdminClient();
-      if (await metaStale(admin, ctx.tenant.id, 2)) await syncMeta(admin, ctx.tenant.id);
+      if (await metaStale(admin, t, 2)) await syncMeta(admin, t);
     });
   }
 
-  const supabase = await createClient();
-  const t = ctx.tenant.id;
   const f = FILTERS.some(([k]) => k === sp.f) ? sp.f ?? "" : "";
   const q = (sp.q ?? "").trim().slice(0, 60);
 
@@ -123,17 +127,22 @@ export default async function InboxPage({ params, searchParams }: { params: Prom
         </Panel>
       </Section>
 
-      <Section title="同步狀態" aside="打開這頁時，超過 2 分鐘會自動讀新訊息">
+      <Section title="同步狀態" aside="打開同步的平台，打開這頁時超過 2 分鐘會自動讀新訊息">
         <Panel className="px-5 md:px-6 py-4">
-          <ul className="m-0 p-0 list-none grid gap-2 text-[14px]">
-            {(["facebook", "instagram"] as const).map((p) => {
+          <ul className="m-0 p-0 list-none grid gap-3 text-[14px]">
+            {META_PLATFORMS.map((p) => {
               const r = latest("meta", p);
+              const on = isOn(p);
               return (
-                <li key={p} className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-medium">{p === "facebook" ? "FB 粉專私訊" : "IG 私訊"}</span>
-                  {!r ? <Status kind="muted">{cfg.token && mine ? "還沒同步過" : "未設定權杖"}</Status>
-                    : r.ok ? <span className="text-muted-foreground">最新同步 {formatDateTime(r.finished_at ?? r.started_at)}・新增 {r.messages_added} 則{r.note ? `・${r.note}` : ""}</span>
-                    : <Status kind="danger">{formatDateTime(r.started_at)} 同步失敗：{r.error}</Status>}
+                <li key={p} className="grid gap-2 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
+                  <span className="flex flex-col gap-0.5 min-w-0">
+                    <span className="flex flex-wrap items-center gap-2"><span className="font-medium">{p === "facebook" ? "FB 粉專私訊" : "IG 私訊"}</span>{on ? <Status kind="ok">同步中</Status> : <Status kind="muted">已暫停同步</Status>}</span>
+                    {!on ? <span className="text-[13px] text-muted-foreground">不會連到 Meta 讀這個平台，已經讀進來的對話都保留</span>
+                      : !r ? <span className="text-[13px] text-muted-foreground">{cfg.token && mine ? "還沒同步過" : "未設定權杖"}</span>
+                      : r.ok ? <span className="text-[13px] text-muted-foreground">最新同步 {formatDateTime(r.finished_at ?? r.started_at)}・新增 {r.messages_added} 則{r.note ? `・${r.note}` : ""}</span>
+                      : <span className="text-[13px] text-danger">{formatDateTime(r.started_at)} 同步失敗：{r.error}</span>}
+                  </span>
+                  {canSwitch ? <ActionForm action={setMetaSync} hidden={{ slug, provider: p, on: on ? "0" : "1" }} submit={on ? "暫停同步" : "開啟同步"} inline /> : null}
                 </li>
               );
             })}
@@ -143,7 +152,7 @@ export default async function InboxPage({ params, searchParams }: { params: Prom
               {legacy ? <span className="text-muted-foreground">{formatDateTime(legacy.started_at)} 匯入・{legacy.note}{legacy.cutoff ? `・資料到 ${formatDateTime(legacy.cutoff)}` : ""}</span> : <Status kind="muted">還沒匯入</Status>}
             </li>
           </ul>
-          {mine && cfg.token ? <div className="mt-3"><ActionForm action={syncInboxNow} hidden={{ slug }} submit="立即同步（只讀）" /></div> : null}
+          {mine && cfg.token && META_PLATFORMS.some(isOn) ? <div className="mt-3"><ActionForm action={syncInboxNow} hidden={{ slug }} submit="立即同步（只讀）" /></div> : null}
         </Panel>
       </Section>
 

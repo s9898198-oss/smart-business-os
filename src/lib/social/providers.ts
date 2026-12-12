@@ -29,6 +29,7 @@ const PFM = "https://api.postforme.dev/v1";
 async function pfmGet(fetcher: FetchLike, key: string, path: string): Promise<Record<string, unknown>> {
   const res = await fetcher(PFM + path, { method: "GET", headers: { Authorization: `Bearer ${key}`, Accept: "application/json" } });
   if (res.status === 401 || res.status === 403) throw new ProviderError(`Post for Me 拒絕金鑰（${res.status}），請確認伺服器設定的 POSTFORME_API_KEY`);
+  if (res.status === 429) throw new ProviderError("Post for Me 的 API 額度用完了（429），稍後會自動再試");
   if (!res.ok) throw new ProviderError(`Post for Me 回應錯誤 ${res.status}`);
   const body = await res.json();
   return (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
@@ -101,6 +102,7 @@ async function bufferQuery(fetcher: FetchLike, key: string, query: string): Prom
   if (!/^\s*query\b/.test(query)) throw new ProviderError("只允許查詢");
   const res = await fetcher("https://api.buffer.com", { method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: JSON.stringify({ query }) });
   if (res.status === 401 || res.status === 403) throw new ProviderError(`Buffer 拒絕金鑰（${res.status}），請確認伺服器設定的 BUFFER_API_KEY 有 account:read 權限`);
+  if (res.status === 429) throw new ProviderError("Buffer 的 API 額度用完了（429）。可以先在這頁暫停 Buffer 同步，資料會保留");
   if (!res.ok) throw new ProviderError(`Buffer 回應錯誤 ${res.status}`);
   const body = (await res.json()) as { data?: Record<string, unknown>; errors?: { message?: string }[] };
   if (body.errors?.length || !body.data) throw new ProviderError(`Buffer 未完成查詢：${(body.errors ?? []).map((e) => e.message).join("；").slice(0, 300)}`);
