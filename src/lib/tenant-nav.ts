@@ -17,7 +17,14 @@ export function buildTenantNav(ctx: TenantContext) {
     : [];
 
   const home: NavItem = { href: base, label: "今日總覽", icon: "home", exact: true };
-  const moduleItems: NavItem[] = usable.map((m) => ({ href: `${base}/${m.key}`, label: m.name, icon: m.key }));
+  // 客戶底下有子選單：客戶名單、粉專訊息（同一個授權，跟著客戶一起顯示或隱藏）
+  const subMenus: Record<string, NavItem[]> = {
+    crm: [
+      { href: `${base}/crm`, label: "客戶名單", icon: "crm" },
+      { href: `${base}/crm/inbox`, label: "粉專訊息", icon: "chat" },
+    ],
+  };
+  const moduleItems: NavItem[] = usable.map((m) => ({ href: `${base}/${m.key}`, label: m.name, icon: m.key, children: subMenus[m.key] }));
   const expiredItems: NavItem[] = expired.map((m) => ({ href: `${base}/${m.key}`, label: m.name, icon: m.key, hint: "已到期" }));
   const manage: NavItem[] = [
     ...(ctx.permissions.has("staff.manage") ? [{ href: `${base}/staff`, label: "員工", icon: "staff" }] : []),

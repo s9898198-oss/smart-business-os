@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { motion } from "motion/react";
 import { cn } from "@/lib/cn";
 import {
-  CalendarDays, Calculator, ChevronsUpDown, ClipboardList, Home, LayoutGrid, Lock, LogOut, Menu, MessageCircle,
+  CalendarDays, Calculator, ChevronDown, ChevronsUpDown, ClipboardList, Home, LayoutGrid, Lock, LogOut, Menu, MessageCircle,
   MessagesSquare, Megaphone, Plus, ScrollText, Settings, ShieldCheck, Store, Users, Wallet, Tag as TagIcon, Contact, type LucideIcon,
 } from "lucide-react";
 import { useFluidHover, useRegisterFluidHoverItem } from "@/components/smoothui/hooks/use-fluid-hover";
@@ -25,7 +25,11 @@ export function NavIcon({ name, size = 18, className }: { name: string; size?: n
   return <Icon size={size} strokeWidth={1.8} className={className} aria-hidden="true" />;
 }
 
-export type NavItem = { href: string; label: string; icon: string; exact?: boolean; hint?: string };
+export type NavItem = {
+  href: string; label: string; icon: string; exact?: boolean; hint?: string;
+  /** 子選單（例：客戶 → 客戶名單、粉專訊息）。在這一類的頁面裡會自動展開。 */
+  children?: NavItem[];
+};
 
 function isActive(pathname: string, item: NavItem) {
   return item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(item.href + "/");
@@ -262,17 +266,29 @@ export function Shell({
 function NavGroup({ label, items, pathname, onRefresh }: { label: string; items: NavItem[]; pathname: string; onRefresh: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const hover = useFluidHover(ref);
+  // 有子選單的項目：在這一類的頁面裡（例如客戶名單、粉專訊息）就展開；子項目和一般項目排在同一串，滑動底色才接得起來
+  const rows: { item: NavItem; sub: boolean; expandable: boolean; open: boolean }[] = [];
+  const rowsParent = new Map<NavItem, NavItem>();
+  for (const item of items) {
+    const kids = item.children ?? [];
+    const open = kids.length > 0 && (isActive(pathname, item) || kids.some((k) => isActive(pathname, k)));
+    rows.push({ item, sub: false, expandable: kids.length > 0, open });
+    if (open) for (const k of kids) { rows.push({ item: k, sub: true, expandable: false, open: false }); rowsParent.set(k, item); }
+  }
   return (
     <div className="flex flex-col">
       <span className="label-caps px-3 pb-1">{label}</span>
       <div ref={ref} className="relative flex flex-col gap-px" {...hover.handlers}>
         <FluidHoverHighlight hover={hover} className="rounded-[12px] bg-hover" />
-        {items.map((item, i) => (
+        {rows.map(({ item, sub, expandable, open }, i) => (
           <SideLink
-            key={item.href}
+            key={(sub ? "sub:" : "") + item.href}
             item={item}
             index={i}
-            active={isActive(pathname, item)}
+            sub={sub}
+            expandable={expandable}
+            open={open}
+            active={sub ? activeChild(pathname, rowsParent.get(item)!) === item : isActive(pathname, item)}
             current={pathname === item.href}
             onRefresh={onRefresh}
             register={hover.registerItem}
@@ -283,11 +299,23 @@ function NavGroup({ label, items, pathname, onRefresh }: { label: string; items:
   );
 }
 
+/** 子選單中目前所在的項目：網址最長符合的那一個（客戶詳細頁 → 客戶名單；粉專訊息底下 → 粉專訊息） */
+function activeChild(pathname: string, parent: NavItem) {
+  let best: NavItem | undefined;
+  for (const k of parent.children ?? []) {
+    if (isActive(pathname, k) && (!best || k.href.length > best.href.length)) best = k;
+  }
+  return best;
+}
+
 function SideLink({
-  item, index, active, current, onRefresh, register,
+  item, index, sub, expandable, open, active, current, onRefresh, register,
 }: {
   item: NavItem;
   index: number;
+  sub?: boolean;
+  expandable?: boolean;
+  open?: boolean;
   active: boolean;
   /** 目前就在這一頁（再點一次＝重新整理） */
   current: boolean;
@@ -309,16 +337,19 @@ function SideLink({
           onRefresh();
         }
       }}
+      aria-expanded={expandable ? !!open : undefined}
       className={cn(
-        "relative flex items-center gap-3.5 px-3 h-12 rounded-[12px] text-[15px] focus-ring",
+        "relative flex items-center rounded-[12px] focus-ring",
+        sub ? "gap-3 pl-[50px] pr-3 h-10 text-[14px]" : "gap-3.5 px-3 h-12 text-[15px]",
         // 按下去縮一下，放開彈回來
         "transition-transform duration-200 ease-[cubic-bezier(0.3,0.7,0.4,1.4)] active:scale-[0.97] active:duration-75",
-        active ? "text-foreground font-bold" : "text-subtle-foreground hover:text-foreground",
+        active ? (sub ? "text-foreground font-semibold" : "text-foreground font-bold") : "text-subtle-foreground hover:text-foreground",
       )}
     >
-      <Icon size={22} strokeWidth={active ? 2.5 : 1.8} className={active ? "text-foreground" : "text-muted-foreground"} aria-hidden="true" />
+      {sub ? null : <Icon size={22} strokeWidth={active ? 2.5 : 1.8} className={active ? "text-foreground" : "text-muted-foreground"} aria-hidden="true" />}
       <span className="flex-1 truncate">{item.label}</span>
       {item.hint ? <span className="text-[11px] font-normal text-warn">{item.hint}</span> : null}
+      {expandable ? <ChevronDown size={14} strokeWidth={2} className={cn("text-muted-foreground transition-transform duration-200", open ? "rotate-0" : "-rotate-90")} aria-hidden="true" /> : null}
     </Link>
   );
 }

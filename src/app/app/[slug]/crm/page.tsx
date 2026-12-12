@@ -18,7 +18,7 @@ export default async function CrmPage({ params, searchParams }: { params: Promis
       <PageHeader eyebrow={gate.ctx.tenant.name} title="客戶" description="一位客人可以綁多個管道；暱稱一樣也不會被自動合併。"
         actions={gate.ok ? (
           <span className="flex flex-wrap gap-2">
-            <Link href={`${base}/inbox`} className="inline-flex items-center h-10 px-4 rounded-[12px] border border-border bg-surface text-[14px] font-semibold hover:bg-hover">粉專訊息</Link>
+            <Link href={`${base}/inbox`} className="md:hidden inline-flex items-center h-10 px-4 rounded-[12px] border border-border bg-surface text-[14px] font-semibold hover:bg-hover">粉專訊息</Link>
             {canStages ? <Link href={`${base}/stages`} className="inline-flex items-center h-10 px-4 rounded-[12px] border border-border bg-surface text-[14px] font-semibold hover:bg-hover">銷售階段設定</Link> : null}
           </span>
         ) : undefined} />
@@ -79,37 +79,6 @@ export default async function CrmPage({ params, searchParams }: { params: Promis
         </Section>
       ) : null}
 
-      <Section title="客戶名單">
-        <div className="flex gap-2 overflow-x-auto px-5 md:px-0 pb-1">
-          {chip(base, "全部", allActive?.length, !sp.stage && sp.archived !== "1")}
-          {(stages ?? []).map((s) => chip(`${base}?stage=${s.id}`, s.name, counts.get(s.id), sp.stage === s.id))}
-          {chip(`${base}?archived=1`, "已封存", undefined, sp.archived === "1")}
-        </div>
-        <form className="flex gap-2 px-5 md:px-0" action={base}>
-          {sp.stage ? <input type="hidden" name="stage" value={sp.stage} /> : null}
-          <Input name="q" defaultValue={q} placeholder="搜尋姓名、公司、電話、Email" aria-label="搜尋客戶" />
-        </form>
-        <Panel>
-          {(customers ?? []).length === 0 ? (
-            <EmptyState title={q || sp.stage ? "找不到符合的客戶" : "還沒有客戶"} body={q || sp.stage ? "換個關鍵字或階段試試看。" : "從下面新增第一位客戶。在 LINE 或 IG 問過價的人都可以先建進來。"} />
-          ) : (
-            <ul className="m-0 p-0 list-none">
-              {(customers ?? []).map((c) => (
-                <li key={c.id} className="border-b border-border last:border-b-0">
-                  <Link href={`${base}/${c.id}`} className="grid gap-1 px-5 md:px-6 py-3.5 hover:bg-hover md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
-                    <span className="flex flex-col min-w-0">
-                      <span className="font-medium">{c.name}{c.company ? <span className="text-muted-foreground font-normal">・{c.company}</span> : null}</span>
-                      <span className="text-[13px] text-muted-foreground">{[c.phone, c.source].filter(Boolean).join("・") || "—"}</span>
-                    </span>
-                    <span>{c.stage_id ? <Status kind="ink">{stageName.get(c.stage_id) ?? "—"}</Status> : <Status kind="muted">未設定階段</Status>}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Panel>
-      </Section>
-
       <Section title="新增客戶">
         <Panel className="px-5 md:px-6 py-5">
           <ActionForm action={createCustomer} hidden={{ slug }} submit="新增客戶" kind="primary">
@@ -140,6 +109,37 @@ export default async function CrmPage({ params, searchParams }: { params: Promis
           </ActionForm>
         </Panel>
       </Section>
+      <Section title="客戶名單">
+        <div className="flex gap-2 overflow-x-auto px-5 md:px-0 pb-1">
+          {chip(base, "全部", allActive?.length, !sp.stage && sp.archived !== "1")}
+          {(stages ?? []).map((s) => chip(`${base}?stage=${s.id}`, s.name, counts.get(s.id), sp.stage === s.id))}
+          {chip(`${base}?archived=1`, "已封存", undefined, sp.archived === "1")}
+        </div>
+        <form className="flex gap-2 px-5 md:px-0" action={base}>
+          {sp.stage ? <input type="hidden" name="stage" value={sp.stage} /> : null}
+          <Input name="q" defaultValue={q} placeholder="搜尋姓名、公司、電話、Email" aria-label="搜尋客戶" />
+        </form>
+        <Panel>
+          {(customers ?? []).length === 0 ? (
+            <EmptyState title={q || sp.stage ? "找不到符合的客戶" : "還沒有客戶"} body={q || sp.stage ? "換個關鍵字或階段試試看。" : "從上面新增第一位客戶。在 LINE 或 IG 問過價的人都可以先建進來。"} />
+          ) : (
+            <ul className="m-0 p-0 list-none">
+              {(customers ?? []).map((c) => (
+                <li key={c.id} className="border-b border-border last:border-b-0">
+                  <Link href={`${base}/${c.id}`} className="grid gap-1 px-5 md:px-6 py-3.5 hover:bg-hover md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
+                    <span className="flex flex-col min-w-0">
+                      <span className="font-medium">{c.name}{c.company ? <span className="text-muted-foreground font-normal">・{c.company}</span> : null}</span>
+                      <span className="text-[13px] text-muted-foreground">{[c.phone, c.source].filter(Boolean).join("・") || "—"}</span>
+                    </span>
+                    <span>{c.stage_id ? <Status kind="ink">{stageName.get(c.stage_id) ?? "—"}</Status> : <Status kind="muted">未設定階段</Status>}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
+      </Section>
+
     </>
   );
 }
