@@ -7,6 +7,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     { href: "/admin", label: "商家清單", icon: "tenants", exact: true },
     { href: "/admin/tenants/new", label: "新增商家", icon: "add" },
     { href: "/admin/modules", label: "功能目錄", icon: "grid" },
+    { href: "/admin/knowledge", label: "企業知識庫", icon: "knowledge" },
     { href: "/admin/audit", label: "操作紀錄", icon: "audit" },
   ];
   return (
