@@ -34,6 +34,7 @@ export const PERMISSION_LABELS: Record<string, string> = {
   "staff.manage": "員工與權限管理",
   "audit.read": "查看操作紀錄",
   "revenue.manage": "合作夥伴與分潤設定",
+  "integrations.manage": "串接管理",
 };
 
 /** 產業顯示名稱：選「其他」時顯示商家自訂的產業名稱。 */

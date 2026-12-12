@@ -28,6 +28,8 @@ export default async function InboxPage({ params, searchParams }: { params: Prom
   const cfg = inboxConfig();
   const mine = cfg.tenantSlug === ctx.tenant.slug;
   const canImport = mine && ctx.permissions.has("settings.manage");
+  // 商家自己用官方授權連結的 IG（串接管理）：只讀狀態，伺服器端查、明確帶商家編號
+  const { data: igLink } = await createAdminClient().from("tenant_integrations").select("status, account_name").eq("tenant_id", ctx.tenant.id).eq("provider", "instagram").neq("status", "disconnected").maybeSingle();
 
   const supabase = await createClient();
   const t = ctx.tenant.id;
@@ -72,7 +74,8 @@ export default async function InboxPage({ params, searchParams }: { params: Prom
   return (
     <>
       {header}
-      {!mine ? <div className="px-5 md:px-0"><Notice kind="info">這家商家還沒接上粉專訊息。需要在伺服器設定 INBOX_SYNC_TENANT_SLUG 和 META_PAGE_TOKEN（只有平台管理員能設定，權杖不會出現在畫面上）。</Notice></div> : null}
+      {igLink ? <div className="px-5 md:px-0"><Notice kind={igLink.status === "connected" ? "ok" : "warn"}>IG @{igLink.account_name} {igLink.status === "connected" ? "已連結，新私訊會即時進來" : "連線失效，請老闆到「串接管理」重新授權"}</Notice></div>
+        : !mine ? <div className="px-5 md:px-0"><Notice kind="info">還沒接上 IG 私訊。{ctx.permissions.has("integrations.manage") ? <>到 <Link href={`/app/${slug}/integrations`} className="underline">串接管理</Link> 按「連結 Instagram」就能開始接收。</> : "請老闆到「串接管理」連結 Instagram。"}</Notice></div> : null}
 
       <StatStrip stats={[
         { label: "客人在等回覆", value: waiting.count ?? 0, tone: "warn" },
@@ -95,7 +98,7 @@ export default async function InboxPage({ params, searchParams }: { params: Prom
         </div>
         {q ? <p className="m-0 mb-2 px-5 md:px-0 text-[13px] text-muted-foreground">「{q}」：名字或內容符合的對話 {(threads ?? []).length} 串{hits !== null && hits > 150 ? "（內容符合太多，只列最近的前 150 串）" : ""}</p> : null}
         <Panel>
-          {!(threads ?? []).length ? <EmptyState title={q || f ? "沒有符合的對話" : "還沒有對話"} body={q || f ? "換個條件試試看。" : "匯入均祐企業的舊對話，或接上粉專權杖後同步，對話就會出現在這裡。"} /> : (
+          {!(threads ?? []).length ? <EmptyState title={q || f ? "沒有符合的對話" : "還沒有對話"} body={q || f ? "換個條件試試看。" : "到「串接管理」連結 Instagram，客人傳來的新私訊就會出現在這裡。"} /> : (
             <ul className="m-0 p-0 list-none">
               {(threads ?? []).map((x) => {
                 const c = (Array.isArray(x.customers) ? x.customers[0] : x.customers) as { name: string } | null;
