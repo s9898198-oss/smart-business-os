@@ -3,12 +3,13 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { saveThreads, type InboxThread } from "@/lib/inbox/store";
 import { igConfig, igProfile, type IgFetch } from "./instagram";
-import { findByAccount, getToken, markError } from "./store";
+import { ensureFreshGrant, findByAccount, getToken, markError } from "./store";
 
 /**
  * Instagram 私訊通知（Webhook）。
  *   * 先用 Meta 應用程式密鑰（META_APP_SECRET）核對 X-Hub-Signature-256（對原始內容算 HMAC-SHA256），對不上一律拒絕
  *   * 依通知裡的 IG 帳號編號找到「唯一」連著的那一家商家，只寫進那一家
+ *   * 寫入前確認那家的授權還在（撤銷、IG 轉移後就停止接收，不會再存進原商家）
  *   * 同一則訊息（mid）只記一次：Meta 重送、同時送兩次都不會重複
  *   * 新的人傳訊息 → 自動建立客戶（商家可關掉）
  *   * 商家自己在 IG App 回覆的訊息（回聲 is_echo）記成「我們傳的」→ 用來判斷客人是否還在等回覆
@@ -71,6 +72,8 @@ export async function processInstagramWebhook(admin: SupabaseClient, payload: un
     const { data: active, error: moduleError } = await admin.rpc("module_active", { p_tenant: it.tenant_id, p_module: "crm" });
     if (moduleError) throw new Error("無法確認客戶功能授權");
     if (!active) { res.ignored += list.length; continue; }
+    // 授權還在嗎（5 分鐘內確認過就不再問）：撤銷或 IG 已轉移 → 停止接收、這批不存；連不到 Meta → 丟錯讓 Meta 稍後重送
+    if (!(await ensureFreshGrant(admin, it, opts.fetcher))) { res.ignored += list.length; continue; }
     res.tenants++;
 
     const contacts = [...new Set(list.map((e) => e.contactId))];

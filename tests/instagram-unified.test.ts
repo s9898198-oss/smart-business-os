@@ -18,7 +18,7 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({
 vi.mock("@/lib/inbox/store", () => ({ saveThreads: mocks.thread }));
 vi.mock("@/lib/integrations/store", async (original) => ({
   ...await original<typeof import("@/lib/integrations/store")>(), assertAvailable: mocks.available,
-  saveConnection: mocks.save, findByAccount: mocks.find, getToken: async () => "demo-only",
+  saveConnection: mocks.save, findByAccount: mocks.find, getToken: async () => "demo-only", ensureFreshGrant: async () => true,
 }));
 
 const token = "demo-only";
@@ -50,6 +50,7 @@ beforeEach(() => {
   vi.stubEnv("INTEGRATION_ENCRYPTION_KEY", "a".repeat(64));
   mocks.tenant.mockResolvedValue({ ok: true, ctx: { tenant: { id: "shop-a" }, user: { id: "user", email: "demo@example.test" } } });
   mocks.save.mockResolvedValue({ id: "link" });
+  mocks.available.mockResolvedValue([]);
   simulate();
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.resetAllMocks(); });

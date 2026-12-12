@@ -105,6 +105,24 @@ export async function igAccounts(token: string, version: string, fetcher: IgFetc
   }
 }
 
+/**
+ * 這個權杖現在還能不能存取這個 IG（撤銷授權、帳號轉移到別的商業資產組合後就不行）。
+ * 整份清單翻完都找不到才回 false；清單異常或太長就丟錯（當作暫時無法確認，不當作撤銷）。
+ */
+export async function igHasAccount(token: string, version: string, accountId: string, fetcher: IgFetch = fetch): Promise<boolean> {
+  const params = new URLSearchParams({ fields: "id", limit: "100" });
+  for (let page = 0; page < 10; page++) {
+    const r = await call(fetcher, `${GRAPH}/${version}/me/assigned_instagram_accounts?${params}`, { headers: auth(token) });
+    if (!Array.isArray(r.data)) throw new InstagramError("無法確認已授權的 Instagram 帳號");
+    if (r.data.some((x: { id?: unknown }) => String(x?.id ?? "") === accountId)) return true;
+    const paging = r.paging as { next?: string; cursors?: { after?: string } } | undefined;
+    const after = paging?.cursors?.after;
+    if (!paging?.next || !after) return false;
+    params.set("after", after);
+  }
+  throw new InstagramError("授權的 IG 帳號太多，無法確認");
+}
+
 export async function igSubscribe(accountId: string, token: string, version: string, fetcher: IgFetch = fetch) {
   const r = await call(fetcher, `${GRAPH}/${version}/${encodeURIComponent(accountId)}/subscribed_apps`, {
     method: "POST", headers: auth(token), body: new URLSearchParams({ subscribed_fields: "messages" }),

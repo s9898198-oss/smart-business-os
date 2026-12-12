@@ -52,7 +52,11 @@ export async function GET(req: NextRequest) {
     if (accounts.length > 1) return fail("multiple", "請只選一個 IG 專業帳號");
     const account = accounts[0];
     const admin = createAdminClient();
-    await assertAvailable(admin, ctx.tenant.id, account.id);
+    // 這個 IG 若還掛在別家：那家權限已不在（撤銷／轉移）才自動停掉那家，否則拒絕
+    const released = await assertAvailable(admin, ctx.tenant.id, account.id);
+    for (const old of released) {
+      await writeAudit({ tenantId: old.tenant_id, actorId: null, actorEmail: null, action: "integration.disconnect", targetType: "integration", targetId: old.id, summary: `IG @${old.account_name} 已在別處重新授權（帳號轉移或授權撤銷），系統自動停止接收；之前的對話保留` });
+    }
     // 取得帳號和訂閱私訊分別驗證兩項能力。訂閱未確認就不能顯示「已連結」。
     await igSubscribe(account.id, tok.token, cfg.version);
     const saved = await saveConnection(admin, {

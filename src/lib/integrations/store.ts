@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { decryptSecret, encryptSecret, redact } from "./crypto";
-import { igAccounts, igBusinessId, igConfig, igUnsubscribe, isAuthError, isPermissionError, type IgFetch } from "./instagram";
+import { igBusinessId, igConfig, igHasAccount, igUnsubscribe, isAuthError, isPermissionError, type IgFetch } from "./instagram";
 
 /**
  * 串接資料（伺服器專用，service_role）。呼叫前必須已經檢查過登入者對這家商家的權限，
@@ -16,16 +16,30 @@ const COLS = "id, tenant_id, provider, status, account_id, account_name, token_l
 
 export class AccountTakenError extends Error {}
 
-/** 訂閱前檢查選擇，資料庫會再以交易與唯一索引防止競爭。 */
-export async function assertAvailable(admin: SupabaseClient, tenantId: string, accountId: string) {
+/**
+ * 訂閱前檢查（資料庫會再以交易與唯一索引防止競爭）：
+ *   * 自己已連著別的 IG → 要先中斷
+ *   * 這個 IG 還掛在別家商家：先用那家的權杖向 Meta 確認
+ *       - 那家仍有權限 → 拒絕（同一個 IG 同時只能接一家）
+ *       - 那家已撤銷或帳號已轉移 → 那家自動停止接收（刪權杖、標成已中斷，舊對話保留），再讓新的商家接上
+ *   呼叫前，新的商家已經用自己的權杖證明能存取這個 IG。回傳被自動停止的舊連線，讓呼叫端寫操作紀錄。
+ */
+export async function assertAvailable(admin: SupabaseClient, tenantId: string, accountId: string, fetcher?: IgFetch): Promise<Integration[]> {
   const current = await getIntegration(admin, tenantId, "instagram");
   if (current && current.status !== "disconnected" && current.account_id !== accountId) {
     throw new DifferentAccountError("請先中斷原有 IG 連結");
   }
-  const { data, error } = await admin.from("tenant_integrations").select("id")
-    .eq("provider", "instagram").eq("account_id", accountId).neq("status", "disconnected").neq("tenant_id", tenantId).limit(1);
+  const { data, error } = await admin.from("tenant_integrations").select(COLS)
+    .eq("provider", "instagram").eq("account_id", accountId).neq("status", "disconnected").neq("tenant_id", tenantId);
   if (error) throw new Error("無法確認 IG 連結狀態");
-  if (data?.length) throw new AccountTakenError("這個 IG 帳號已連結在另一家商家");
+  const released: Integration[] = [];
+  for (const other of (data ?? []) as Integration[]) {
+    // 暫時連不到 Meta 會丟錯：寧可這次連結失敗，也不隨便停掉別家
+    if (other.status === "connected" && (await verifyGrant(admin, other, fetcher)) === "ok") throw new AccountTakenError("這個 IG 帳號已連結在另一家商家");
+    await stopReceiving(admin, other, "disconnected", "這個 IG 已在別處重新授權（帳號已轉移或原授權已撤銷），系統已自動停止接收新私訊；之前的對話都保留");
+    released.push(other);
+  }
+  return released;
 }
 export class DifferentAccountError extends Error {}
 
@@ -51,11 +65,11 @@ export async function getIntegration(admin: SupabaseClient, tenantId: string, pr
 }
 
 /**
- * Webhook 用：IG 帳號編號 → 哪一家商家（只找沒中斷的）。
- * 每日檢查標成「已失效」時，Meta 若仍送來有簽章的私訊，照樣存進那一家，避免漏掉客人訊息；中斷後就不再收。
+ * Webhook 用：IG 帳號編號 → 哪一家商家。只找「已連結」的：已失效（撤銷、轉移）或已中斷的一律不收，
+ * 避免 IG 轉到別家後，新私訊還存進原本那一家。
  */
 export async function findByAccount(admin: SupabaseClient, provider: string, accountId: string): Promise<Integration | null> {
-  const { data, error } = await admin.from("tenant_integrations").select(COLS).eq("provider", provider).eq("account_id", accountId).neq("status", "disconnected").is("page_id", null).limit(1).maybeSingle();
+  const { data, error } = await admin.from("tenant_integrations").select(COLS).eq("provider", provider).eq("account_id", accountId).eq("status", "connected").is("page_id", null).limit(1).maybeSingle();
   if (error) throw new Error("讀取串接狀態失敗");
   return (data as Integration | null) ?? null;
 }
@@ -70,6 +84,45 @@ async function getGrant(admin: SupabaseClient, integration: Pick<Integration, "i
 
 export async function getToken(admin: SupabaseClient, integration: Pick<Integration, "id" | "tenant_id">): Promise<string | null> {
   return (await getGrant(admin, integration))?.token ?? null;
+}
+
+/** 確認一筆連線的權杖還能存取它的 IG。撤銷、轉移、權杖失效 → "revoked"；連不到 Meta 等暫時狀況 → 丟錯 */
+export async function verifyGrant(admin: SupabaseClient, it: Integration, fetcher?: IgFetch): Promise<"ok" | "revoked"> {
+  const cfg = igConfig();
+  const grant = await getGrant(admin, it);
+  if (!grant || !it.account_id || grant.configId !== cfg.configId) return "revoked";
+  try {
+    if ((await igBusinessId(grant.token, cfg.version, fetcher)) !== grant.businessId) return "revoked";
+    return (await igHasAccount(grant.token, cfg.version, it.account_id, fetcher)) ? "ok" : "revoked";
+  } catch (e) {
+    if (isAuthError(e) || isPermissionError(e)) return "revoked";
+    throw e;
+  }
+}
+
+/** 停止接收：刪掉權杖、改狀態（已失效＝要重新授權；已中斷＝IG 已轉給別家）。對話與客戶保留。 */
+export async function stopReceiving(admin: SupabaseClient, it: Pick<Integration, "id" | "tenant_id">, status: "expired" | "disconnected", reason: string) {
+  const { error: e1 } = await admin.from("tenant_integration_secrets").delete().eq("integration_id", it.id).eq("tenant_id", it.tenant_id);
+  const { error: e2 } = await admin.from("tenant_integrations").update({ status, token_last4: "", last_error: redact(reason), last_error_at: new Date().toISOString() })
+    .eq("id", it.id).eq("tenant_id", it.tenant_id);
+  if (e1 || e2) throw new Error("無法停止接收");
+}
+
+/** 收私訊前用：上次確認超過幾分鐘就重新向 Meta 確認授權還在 */
+export const GRANT_RECHECK_MS = 5 * 60_000;
+
+/**
+ * Webhook 寫入前的授權確認：5 分鐘內確認過就直接用；否則向 Meta 確認一次。
+ * 撤銷或轉移 → 停止接收並回 false（這則不存）；連不到 Meta → 丟錯，讓 Meta 稍後重送（不會先存進去）。
+ */
+export async function ensureFreshGrant(admin: SupabaseClient, it: Integration, fetcher?: IgFetch, now = new Date()): Promise<boolean> {
+  if (it.last_refresh_at && now.getTime() - new Date(it.last_refresh_at).getTime() < GRANT_RECHECK_MS) return true;
+  if ((await verifyGrant(admin, it, fetcher)) === "revoked") {
+    await stopReceiving(admin, it, "expired", "IG 授權已撤銷或帳號已轉移，已停止接收新私訊，請重新授權");
+    return false;
+  }
+  await admin.from("tenant_integrations").update({ last_refresh_at: now.toISOString() }).eq("id", it.id).eq("tenant_id", it.tenant_id).eq("status", "connected");
+  return true;
 }
 
 export async function markError(admin: SupabaseClient, integration: Pick<Integration, "id" | "tenant_id">, message: string, status?: "expired" | "error") {
@@ -90,7 +143,12 @@ export async function disconnect(admin: SupabaseClient, tenantId: string, provid
     .eq("id", it.id).eq("tenant_id", tenantId);
 }
 
-/** 檢查權杖對應的資產是否仍在。失效就停止重試，不申請商業資產管理權限做自動續期。 */
+/**
+ * 每日檢查（排程，D-049）：向 Meta 確認每一筆連線的權杖還能存取它的 IG（和收私訊前用的是同一個確認）。
+ *   * 撤銷、轉移、權杖失效、已知到期日已過 → 停止接收（刪權杖、標成已失效），商家頁面出現「重新授權」
+ *   * 已知到期日剩不到 14 天 → 提醒重新授權（要本人同意，系統不能代續）
+ *   * 暫時連不到 Meta → 只記一筆，明天再試，不停掉
+ */
 export async function dailyCheck(admin: SupabaseClient, fetcher?: IgFetch, now = new Date()) {
   const cfg = igConfig();
   const out = { checked: 0, ok: 0, expired: 0, warned: 0, failed: 0 };
@@ -100,20 +158,13 @@ export async function dailyCheck(admin: SupabaseClient, fetcher?: IgFetch, now =
   for (const it of (data ?? []) as Integration[]) {
     out.checked++;
     const expire = async () => {
-      await markError(admin, it, "IG 授權已失效或帳號已移除，請重新授權", "expired");
+      await stopReceiving(admin, it, "expired", "IG 授權已撤銷、帳號已轉移或已到期，已停止接收新私訊，請重新授權");
       out.expired++;
     };
     try {
-      const grant = await getGrant(admin, it);
       const dates = [it.token_expires_at, it.data_access_expires_at].filter((d): d is string => !!d).sort();
       const first = dates[0];
-      if (!grant || grant.configId !== cfg.configId || (first && Date.parse(first) <= now.getTime())) {
-        await expire();
-        continue;
-      }
-      const business = await igBusinessId(grant.token, cfg.version, fetcher);
-      const accounts = await igAccounts(grant.token, cfg.version, fetcher);
-      if (business !== grant.businessId || accounts.length !== 1 || accounts[0].id !== it.account_id) {
+      if ((first && Date.parse(first) <= now.getTime()) || (await verifyGrant(admin, it, fetcher)) === "revoked") {
         await expire();
         continue;
       }
@@ -125,9 +176,8 @@ export async function dailyCheck(admin: SupabaseClient, fetcher?: IgFetch, now =
       }).eq("id", it.id).eq("tenant_id", it.tenant_id).eq("status", it.status).eq("connected_at", it.connected_at);
       if (result.error) throw new Error("寫入檢查結果失敗");
       if (warn) out.warned++; else out.ok++;
-    } catch (e) {
-      if (isAuthError(e) || isPermissionError(e)) await expire();
-      else { await markError(admin, it, "每日檢查暫時失敗，明天會再試"); out.failed++; }
+    } catch {
+      await markError(admin, it, "每日檢查暫時失敗，明天會再試"); out.failed++;
     }
   }
   return out;
