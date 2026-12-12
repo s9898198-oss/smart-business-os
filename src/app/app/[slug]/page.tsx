@@ -55,16 +55,17 @@ export default async function TenantHome({ params }: { params: Promise<{ slug: s
     <>
       <div className="px-5 md:px-0"><PageHeader eyebrow={`${dateLabel}・${ctx.tenant.industryName}`} title="今日總覽" /></div>
 
-      {todos.length ? (
-        <Section title="待處理">
-          <StatStrip stats={todos} />
-        </Section>
-      ) : null}
-
       {pnl ? (
         <Section title={`${Number(month.slice(5))} 月經營數字`} aside={<span className="flex gap-3"><Link href={`/app/${slug}/order/numbers`} className="underline underline-offset-4">看明細與算法</Link><Link href={`/app/${slug}/order/numbers?month=${prevMonth}`} className="underline underline-offset-4">上個月</Link></span>}>
           {/* 業主 12/13：每一格都能點進去看細項、看怎麼算的 */}
           <MonthlyNumbers p={pnl} href={`/app/${slug}/order/numbers`} />
+        </Section>
+      ) : null}
+
+      {/* 業主 12/13：先看本月經營數字，待處理放在數字正下方、功能到期那排上方 */}
+      {todos.length ? (
+        <Section title="待處理">
+          <StatStrip stats={todos} />
         </Section>
       ) : null}
 
