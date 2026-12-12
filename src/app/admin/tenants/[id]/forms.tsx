@@ -9,9 +9,14 @@ import ButtonCopy from "@/components/smoothui/button-copy";
 
 type Ent = { module_key: string; status: string; expires_on: string | null; note: string | null } | null;
 
-export function EntitlementRow({ tenantId, module, ent, today, retained }: { tenantId: string; module: { key: string; name: string }; ent: Ent; today: string; retained: number }) {
+type Source = { id: string; source_type: string; starts_on: string; expires_on: string | null; status: string; note: string };
+const SOURCE_LABEL: Record<string, string> = { purchase: "買斷", gift: "贈送", trial: "試用", subscription: "訂閱", bundle: "組合方案", manual: "手動開通" };
+
+export function EntitlementRow({ tenantId, module, ent, today, retained, sources = [] }: { tenantId: string; module: { key: string; name: string }; ent: Ent; today: string; retained: number; sources?: Source[] }) {
   const [state, action] = useActionState(updateEntitlement, undefined);
-  const [enabled, setEnabled] = useState(!!ent && ent.status !== "suspended");
+  // 開關與到期日只代表「手動開通」這一筆來源；買斷、訂閱等其他來源另外列出，關掉開關也不會停掉它們
+  const manual = sources.find((x) => x.source_type === "manual" && x.status === "active");
+  const [enabled, setEnabled] = useState(!!manual);
   const expired = !!ent && ent.status !== "suspended" && !!ent.expires_on && ent.expires_on < today;
   const status = !ent || ent.status === "suspended" ? <Status kind="muted">未開通</Status> : expired ? <Status kind="warn">已到期（{formatDate(ent.expires_on)}）</Status> : <Status kind="ok">使用中・到期 {formatDate(ent.expires_on)}</Status>;
   return (
@@ -21,16 +26,19 @@ export function EntitlementRow({ tenantId, module, ent, today, retained }: { ten
       <div className="flex flex-col gap-0.5 min-w-0">
         <span className="font-medium">{module.name}</span>
         <span className="flex flex-wrap gap-x-3">{status}<span className="text-[12px] text-muted-foreground">保留中的測試資料：{retained} 筆</span></span>
+        {sources.filter((x) => x.status === "active" && x.source_type !== "manual").length ? (
+          <span className="text-[12px] text-muted-foreground">其他來源：{sources.filter((x) => x.status === "active" && x.source_type !== "manual").map((x) => `${SOURCE_LABEL[x.source_type] ?? x.source_type}（${formatDate(x.starts_on)}～${x.expires_on ? formatDate(x.expires_on) : "不到期"}${x.expires_on && x.expires_on < today ? "，已過期" : ""}）`).join("、")}</span>
+        ) : null}
         {state?.error ? <span className="text-[13px] text-danger">{state.error}</span> : state?.ok ? <span className="text-[13px] text-ok">{state.ok}</span> : null}
       </div>
       <label className="flex items-center gap-2 text-[13px]">
         <Switch aria-label={`${module.name} 開通`} checked={enabled} onCheckedChange={setEnabled} />
         {enabled ? <input type="hidden" name="enabled" value="on" /> : null}
-        開通
+        手動開通
       </label>
       <label className="flex flex-col gap-1 text-[12px] text-muted-foreground">
         到期日（空白＝不到期）
-        <Input type="date" name="expiresOn" defaultValue={ent?.expires_on ?? ""} aria-label={`${module.name} 到期日`} />
+        <Input type="date" name="expiresOn" defaultValue={manual?.expires_on ?? ""} aria-label={`${module.name} 到期日`} />
       </label>
       <SubmitButton kind="secondary">儲存</SubmitButton>
     </form>

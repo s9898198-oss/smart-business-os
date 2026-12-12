@@ -9,6 +9,7 @@ import { writeAudit } from "@/lib/audit";
 import type { FormState } from "../../actions";
 
 function destination(inv: InvitationView) {
+  if (inv.partnerId) return "/partner";
   return inv.tenantSlug ? `/app/${inv.tenantSlug}` : "/admin";
 }
 
@@ -16,7 +17,7 @@ async function logAccept(inv: InvitationView, userId: string) {
   await writeAudit({
     tenantId: inv.tenantId, actorId: userId, actorEmail: inv.email, action: "invitation.accept",
     targetType: "invitation", targetId: inv.id,
-    summary: `${inv.email} 接受邀請，成為「${inv.roleName ?? "平台管理員"}」`,
+    summary: `${inv.email} 接受邀請，成為「${inv.partnerId ? `合作夥伴（${inv.partnerName ?? ""}）` : inv.roleName ?? "平台管理員"}」`,
   });
 }
 

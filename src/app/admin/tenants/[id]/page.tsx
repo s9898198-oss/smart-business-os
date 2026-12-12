@@ -19,12 +19,13 @@ export default async function TenantDetail({ params, searchParams }: { params: P
     .maybeSingle();
   if (!t) notFound();
 
-  const [{ data: modules }, { data: ents }, { data: records }, { data: members }, { data: invites }] = await Promise.all([
+  const [{ data: modules }, { data: ents }, { data: records }, { data: members }, { data: invites }, { data: sources }] = await Promise.all([
     supabase.from("modules").select("key, name, depends_on").order("sort_order"),
     supabase.from("tenant_entitlements").select("module_key, status, expires_on, note, updated_at").eq("tenant_id", id),
     supabase.from("module_test_records").select("module_key").eq("tenant_id", id),
     supabase.from("memberships").select("id, status, user_id, roles(name), profiles:user_id(email, full_name)").eq("tenant_id", id),
     supabase.from("invitations").select("id, email, expires_at, accepted_at, revoked_at, created_at, roles(name)").eq("tenant_id", id).order("created_at", { ascending: false }).limit(20),
+    supabase.from("entitlement_sources").select("id, module_key, source_type, starts_on, expires_on, status, note").eq("tenant_id", id).order("created_at"),
   ]);
   const today = todayTaipei();
   const ind = (Array.isArray(t.industry_templates) ? t.industry_templates[0] : t.industry_templates) as { name: string } | null;
@@ -67,12 +68,12 @@ export default async function TenantDetail({ params, searchParams }: { params: P
         ))}
       </Panel>
 
-      <Section title="功能授權" aside="到期日當天仍可使用，隔天起自動關閉；資料不會刪除">
+      <Section title="功能授權" aside="同一功能可有多個來源（買斷、訂閱、贈送…），任一有效就能用；這裡的開關只管「手動開通」；資料不會刪除">
         <Panel>
           {(modules ?? []).map((m) => {
             const e = (ents ?? []).find((x) => x.module_key === m.key) ?? null;
             const count = (records ?? []).filter((r) => r.module_key === m.key).length;
-            return <EntitlementRow key={m.key} tenantId={t.id} module={m} ent={e} today={today} retained={count} />;
+            return <EntitlementRow key={m.key} tenantId={t.id} module={m} ent={e} today={today} retained={count} sources={(sources ?? []).filter((x) => x.module_key === m.key)} />;
           })}
         </Panel>
       </Section>

@@ -20,6 +20,8 @@ export async function createInvitation(args: {
   roleId?: string;
   roleName?: string;
   platformRole?: "owner" | "admin";
+  /** 合作夥伴邀請：接受後把帳號綁到這位合作夥伴（只能看自己的分潤） */
+  partnerId?: string;
   invitedBy: string | null;
 }): Promise<InviteResult & { invitationId: string }> {
   const admin = createAdminClient();
@@ -31,6 +33,7 @@ export async function createInvitation(args: {
       email: args.email,
       role_id: args.roleId ?? null,
       platform_role: args.platformRole ?? null,
+      partner_id: args.partnerId ?? null,
       token_hash: hashToken(token),
       expires_at: new Date(Date.now() + INVITE_TTL_HOURS * 3600 * 1000).toISOString(),
       invited_by: args.invitedBy,
@@ -40,7 +43,7 @@ export async function createInvitation(args: {
   if (error || !data) throw new Error("建立邀請失敗：" + (error?.message ?? ""));
   const link = `${env.siteUrl()}/invite/${token}`;
   const where = args.tenantName ?? `${BRAND_SHORT} 平台管理後台`;
-  const who = args.roleName ?? (args.platformRole ? "平台管理員" : "成員");
+  const who = args.partnerId ? "合作夥伴" : args.roleName ?? (args.platformRole ? "平台管理員" : "成員");
   const mail = await sendMail(
     args.email,
     `【${BRAND_SHORT}】邀請你加入 ${where}`,
@@ -59,6 +62,8 @@ export type InvitationView = {
   roleId: string | null;
   roleName: string | null;
   platformRole: string | null;
+  partnerId: string | null;
+  partnerName: string | null;
   state: "valid" | "used" | "expired" | "revoked" | "tenant_inactive";
 };
 
@@ -67,20 +72,23 @@ export async function lookupInvitation(token: string): Promise<InvitationView | 
   const admin = createAdminClient();
   const { data } = await admin
     .from("invitations")
-    .select("id, email, tenant_id, role_id, platform_role, expires_at, accepted_at, revoked_at, tenants(name, slug, status), roles(name)")
+    .select("id, email, tenant_id, role_id, platform_role, partner_id, expires_at, accepted_at, revoked_at, tenants(name, slug, status), roles(name), partners(name, status)")
     .eq("token_hash", hashToken(token))
     .maybeSingle();
   if (!data) return null;
   const t = (Array.isArray(data.tenants) ? data.tenants[0] : data.tenants) as { name: string; slug: string; status: string } | null;
   const r = (Array.isArray(data.roles) ? data.roles[0] : data.roles) as { name: string } | null;
+  const pa = (Array.isArray(data.partners) ? data.partners[0] : data.partners) as { name: string; status: string } | null;
   let state: InvitationView["state"] = "valid";
   if (data.accepted_at) state = "used";
   else if (data.revoked_at) state = "revoked";
   else if (new Date(data.expires_at) < new Date()) state = "expired";
   else if (t && !["trial", "active"].includes(t.status)) state = "tenant_inactive";
+  else if (data.partner_id && pa?.status !== "active") state = "revoked";
   return {
     id: data.id, email: data.email, tenantId: data.tenant_id, tenantName: t?.name ?? null, tenantSlug: t?.slug ?? null,
-    roleId: data.role_id, roleName: r?.name ?? null, platformRole: data.platform_role, state,
+    roleId: data.role_id, roleName: r?.name ?? null, platformRole: data.platform_role,
+    partnerId: data.partner_id, partnerName: pa?.name ?? null, state,
   };
 }
 
@@ -96,7 +104,10 @@ export async function consumeInvitation(inv: InvitationView, userId: string): Pr
     .gt("expires_at", new Date().toISOString())
     .select("id");
   if (!data?.length) return false;
-  if (inv.tenantId && inv.roleId) {
+  if (inv.tenantId && inv.partnerId) {
+    const { error } = await admin.from("partners").update({ user_id: userId }).eq("id", inv.partnerId).eq("tenant_id", inv.tenantId);
+    if (error) throw new Error("綁定合作夥伴失敗");
+  } else if (inv.tenantId && inv.roleId) {
     const { error } = await admin
       .from("memberships")
       .upsert({ tenant_id: inv.tenantId, user_id: userId, role_id: inv.roleId, status: "active" }, { onConflict: "tenant_id,user_id" });
