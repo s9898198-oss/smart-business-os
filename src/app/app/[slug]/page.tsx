@@ -6,15 +6,19 @@ import { PageHeader, Panel, Section, Status, StatStrip, formatDate, todayTaipei 
 import { NavIcon } from "@/components/shell";
 import { cn } from "@/lib/cn";
 import { createClient } from "@/lib/supabase/server";
+import { InboxVolumeSection } from "@/components/inbox-volume";
+import { loadInboxVolume } from "@/lib/inbox/volume";
 import { MonthlyNumbers, type Pnl } from "./order/monthly-numbers";
 import { casesByMonth, shiftMonth } from "@/lib/finance/month-detail";
 import { formatMoney } from "@/lib/pricing";
-import { loadTodos } from "@/lib/home/todos";
 
 export const metadata = { title: "今日總覽" };
 
-export default async function TenantHome({ params }: { params: Promise<{ slug: string }> }) {
-  const { slug } = await params;
+export default async function TenantHome({ params, searchParams }: {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ period?: string | string[] }>;
+}) {
+  const [{ slug }, { period }] = await Promise.all([params, searchParams]);
   const ctx = await getTenantContext(slug);
   if (!ctx) notFound();
   const today = todayTaipei();
@@ -27,18 +31,20 @@ export default async function TenantHome({ params }: { params: Promise<{ slug: s
   const month = today.slice(0, 7);
   const prevMonth = shiftMonth(month, -1);
   const canMoney = ctx.activeModules.has("order") && ctx.permissions.has("module.order") && ctx.permissions.has("revenue.manage");
-  const pnl = canMoney ? ((await (await createClient()).rpc("monthly_pnl", { p_tenant: ctx.tenant.id, p_month: `${month}-01` })).data as Pnl[] | null)?.[0] ?? null : null;
-
-  // 業主 12/13：「每月案件」跟「待處理」互換位置 → 今日總覽放每月案件，待處理移到「報價與案件」頁
   const db = await createClient();
   const canOrders = ctx.activeModules.has("order") && ctx.permissions.has("module.order");
-  const signedOrders = canOrders ? (await db.from("orders").select("status, signed_on, created_at, total").eq("tenant_id", ctx.tenant.id).limit(5000)).data ?? [] : [];
-  const allMonths = canOrders ? casesByMonth(signedOrders, month, 36) : [];
+  // 業主 12/13：「每月案件」跟「待處理」互換位置 → 今日總覽放每月案件；
+  // 待處理後來換成「訊息統計」，跟著待處理放在「報價與案件」頁。沒開報價與案件的人看不到那頁，訊息統計就留在這裡。
+  const [pnlResult, signedRes, volume] = await Promise.all([
+    canMoney ? db.rpc("monthly_pnl", { p_tenant: ctx.tenant.id, p_month: `${month}-01` }) : null,
+    canOrders ? db.from("orders").select("status, signed_on, created_at, total").eq("tenant_id", ctx.tenant.id).limit(5000) : null,
+    canOrders ? null : loadInboxVolume(db, ctx, period),
+  ]);
+  const pnl = (pnlResult?.data as Pnl[] | null)?.[0] ?? null;
+  const allMonths = canOrders ? casesByMonth(signedRes?.data ?? [], month, 36) : [];
   const months = allMonths.slice(0, 6), older = allMonths.slice(6).filter((m) => m.count > 0);
   const monthName = (m: string) => (m.slice(0, 4) === month.slice(0, 4) ? `${Number(m.slice(5))} 月` : `${m.slice(0, 4)} 年 ${Number(m.slice(5))} 月`);
   const orderBase = `/app/${slug}/order`;
-  // 沒開「報價與案件」的人看不到那頁，待處理（今天要追蹤）就留在這裡
-  const todos = canOrders ? [] : await loadTodos(db, ctx, slug, today, "home");
 
   return (
     <>
@@ -64,10 +70,8 @@ export default async function TenantHome({ params }: { params: Promise<{ slug: s
             ))}</p>
           ) : null}
         </Section>
-      ) : todos.length ? (
-        <Section title="待處理">
-          <StatStrip stats={todos} />
-        </Section>
+      ) : volume ? (
+        <InboxVolumeSection volume={volume} slug={slug} canOrders={false} />
       ) : null}
 
       {/* 業主 12/13：「已開通功能／30 天內到期／已到期」那排數字目前不需要，拿掉；每個功能卡片上仍看得到到期日 */}

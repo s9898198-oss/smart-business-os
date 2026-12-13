@@ -10,9 +10,10 @@ import { createQuote } from "./actions";
 import { ORDER_STATUS, QUOTE_STATUS, dueLabel, type Deliverable } from "./labels";
 import { loadCaseSocial } from "@/lib/social/case-posts";
 import { taipeiDay } from "@/lib/finance/month-detail";
-import { loadTodos } from "@/lib/home/todos";
+import { InboxVolumeSection } from "@/components/inbox-volume";
+import { loadInboxVolume } from "@/lib/inbox/volume";
 
-export default async function OrderPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ tab?: string; month?: string; todo?: string }> }) {
+export default async function OrderPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ tab?: string; month?: string; todo?: string; period?: string | string[] }> }) {
   const { slug } = await params;
   const sp = await searchParams;
   const gate = await moduleGate(slug, "order");
@@ -50,8 +51,10 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   }));
   // 社群發布狀況（綁了社群帳號的案件才有；沒有社群權限時讀不到，自然不顯示）
   const signedMonth = (o: { signed_on: string | null; created_at: string }) => (o.signed_on ?? taipeiDay(o.created_at)).slice(0, 7);
-  // 待處理（待收款案件、今天要追蹤）：業主 12/13 要求跟「每月案件」互換，放在這頁最上面
-  const todos = await loadTodos(supabase, ctx, slug, today, "order");
+  // 業主 12/13：「待處理」跟「每月案件」互換到這頁；待處理後來換成「訊息統計」（FB／IG／總數，下面有待收款、待回覆、待追蹤連結）
+  const volume = todo ? null : await loadInboxVolume(supabase, ctx, sp.period);
+  // 切換統計期間時保留目前的分頁和月份
+  const orderQuery = Object.fromEntries(Object.entries({ tab: sp.tab, month: sp.month }).filter(([, v]) => typeof v === "string" && v)) as Record<string, string>;
   const picked = pick ? (orders ?? []).filter((o) => o.status !== "cancelled" && signedMonth(o) === pick).sort((a, b) => (a.signed_on ?? "").localeCompare(b.signed_on ?? "")) : [];
   const monthName = (m: string) => (m.slice(0, 4) === thisMonth.slice(0, 4) ? `${Number(m.slice(5))} 月` : `${m.slice(0, 4)} 年 ${Number(m.slice(5))} 月`);
   const unpaid = open.filter((o) => o.status === "pending" || o.status === "partial");
@@ -123,12 +126,15 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   return (
     <>
       {header}
-      {/* 業主 12/13：「待處理」跟「每月案件」互換位置 → 這頁放待處理，每月案件移到今日總覽 */}
-      {todos.length ? (
-        <Section title="待處理" aside={canMoney ? <span className="flex gap-3"><Link href={`${base}/expenses`} className="underline underline-offset-4">公司費用</Link><Link href={`${base}/shares`} className="underline underline-offset-4">分潤報表</Link></span> : undefined}>
-          <StatStrip stats={todos} />
+      {/* 業主 12/13：「待處理」跟「每月案件」互換位置 → 這頁放待處理（現在是訊息統計），每月案件移到今日總覽 */}
+      {volume ? (
+        <InboxVolumeSection volume={volume} slug={slug} canOrders orderQuery={orderQuery} />
+      ) : (
+        // 沒有客戶權限、只有案件權限的人看不到訊息統計，仍保留待收款提醒
+        <Section title="待處理">
+          <StatStrip stats={[{ label: "待收款案件", value: `${unpaid.length} 件`, note: unpaid.length ? "還沒收齊款" : "都收齊了", href: `${base}?todo=unpaid`, tone: unpaid.length ? "warn" : undefined }]} />
         </Section>
-      ) : null}
+      )}
       {overdue || dueToday || r3 || r7 ? (
         <div className="px-5 md:px-0 flex flex-wrap gap-3 text-[14px]">
           {overdue ? <Status kind="danger">{overdue} 件準備期逾期</Status> : null}
