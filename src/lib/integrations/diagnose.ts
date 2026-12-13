@@ -1,6 +1,7 @@
 import "server-only";
 import { encryptionKeyFormat } from "./crypto";
 import { igRedirectUri } from "./instagram";
+import { resolveSiteUrl, type SiteUrlSource } from "@/lib/site-url";
 
 /**
  * Instagram 串接的伺服器設定診斷（只給平台管理員看）。
@@ -66,7 +67,7 @@ export type InstagramSetupReport = {
   ready: boolean;
   checks: EnvCheck[];
   deployment: { environment: string; commit: string; branch: string };
-  site: { url: string; redirectUri: string; webhookUrl: string; problem: string };
+  site: { url: string; source: SiteUrlSource; redirectUri: string; webhookUrl: string; problem: string; note: string };
 };
 
 export function diagnoseInstagramSetup(env: Env = process.env): InstagramSetupReport {
@@ -78,10 +79,15 @@ export function diagnoseInstagramSetup(env: Env = process.env): InstagramSetupRe
     const spaces = raw !== v ? "（前後有空白或換行，程式會自動去掉）" : "";
     return { name: s.name, label: s.label, status: r.status, detail: r.detail + spaces, similar: [] };
   });
-  const site = (env.NEXT_PUBLIC_SITE_URL ?? "").trim().replace(/\/$/, "");
+  // 和授權程式（/api/instagram/oauth/start、callback）用同一個函式算網址，診斷看到的就是實際送給 Meta 的
+  const site = resolveSiteUrl(env);
   let siteProblem = "";
-  if (!site) siteProblem = "沒有讀到 NEXT_PUBLIC_SITE_URL，授權完成後無法回到 BOS";
-  else if (!/^https:\/\/[^/\s]+$/.test(site)) siteProblem = "NEXT_PUBLIC_SITE_URL 應該是 https:// 開頭的網站根網址，後面不要加路徑";
+  if (site.source === "default") siteProblem = "沒有讀到 NEXT_PUBLIC_SITE_URL，也不在 Vercel 上，重新導向網址會變成 localhost，授權一定失敗";
+  else if (!/^https:\/\/[^/\s?#]+$/.test(site.url)) siteProblem = "網站根網址應該是 https:// 開頭、後面不加路徑（例如 https://example.com）";
+  const notes = [
+    site.source === "VERCEL_PROJECT_PRODUCTION_URL" ? "沒有設定 NEXT_PUBLIC_SITE_URL，目前改用 Vercel 的正式網域；建議設定 NEXT_PUBLIC_SITE_URL" : "",
+    site.trimmed ? "NEXT_PUBLIC_SITE_URL 前後有空白或換行，程式會自動去掉" : "",
+  ].filter(Boolean);
   return {
     ready: checks.every((c) => c.status === "ok" || c.status === "warn"),
     checks,
@@ -90,6 +96,6 @@ export function diagnoseInstagramSetup(env: Env = process.env): InstagramSetupRe
       commit: (env.VERCEL_GIT_COMMIT_SHA ?? "").slice(0, 7),
       branch: env.VERCEL_GIT_COMMIT_REF ?? "",
     },
-    site: { url: site, redirectUri: site ? igRedirectUri(site) : "", webhookUrl: site ? `${site}/api/instagram/webhook` : "", problem: siteProblem },
+    site: { url: site.url, source: site.source, redirectUri: igRedirectUri(site.url), webhookUrl: `${site.url}/api/instagram/webhook`, problem: siteProblem, note: notes.join("；") },
   };
 }

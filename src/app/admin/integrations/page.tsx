@@ -51,11 +51,11 @@ export default async function IntegrationSetupPage() {
         <Panel className="px-5 md:px-6 py-4">
           <dl className="m-0 grid gap-2 text-[14px] md:grid-cols-[10rem_minmax(0,1fr)]">
             <dt className="text-muted-foreground">執行環境</dt><dd className="m-0">{r.deployment.environment}{r.deployment.branch ? `・${r.deployment.branch}` : ""}{r.deployment.commit ? `・${r.deployment.commit}` : ""}</dd>
-            <dt className="text-muted-foreground">網站根網址</dt><dd className="m-0 break-all">{r.site.url || "—"}{r.site.problem ? <span className="block text-danger text-[13px]">{r.site.problem}</span> : null}</dd>
-            <dt className="text-muted-foreground">重新導向網址</dt><dd className="m-0 break-all font-mono text-[13px]">{r.site.redirectUri || "—"}</dd>
-            <dt className="text-muted-foreground">Webhook 網址</dt><dd className="m-0 break-all font-mono text-[13px]">{r.site.webhookUrl || "—"}</dd>
+            <dt className="text-muted-foreground">網站根網址</dt><dd className="m-0 break-all">{r.site.url}<span className="block text-muted-foreground text-[13px]">來源：{r.site.source === "default" ? "預設值（本機）" : r.site.source}</span>{r.site.problem ? <span className="block text-danger text-[13px]">{r.site.problem}</span> : null}{r.site.note ? <span className="block text-warn text-[13px]">{r.site.note}</span> : null}</dd>
+            <dt className="text-muted-foreground">重新導向網址</dt><dd className="m-0 break-all font-mono text-[13px]">{r.site.redirectUri}</dd>
+            <dt className="text-muted-foreground">Webhook 網址</dt><dd className="m-0 break-all font-mono text-[13px]">{r.site.webhookUrl}</dd>
           </dl>
-          <p className="m-0 mt-3 text-[13px] text-muted-foreground">Meta 後台的「OAuth 重新導向 URI」和「回呼網址」要和上面兩行完全一樣。</p>
+          <p className="m-0 mt-3 text-[13px] text-muted-foreground">重新導向網址就是「連結 Instagram」實際送給 Meta 的網址。Meta 後台的「OAuth 重新導向 URI」和「回呼網址」要和上面兩行完全一樣；商家也要從這個網站根網址登入 BOS 再按連結，否則授權回來會顯示逾時。</p>
         </Panel>
       </Section>
     </>
