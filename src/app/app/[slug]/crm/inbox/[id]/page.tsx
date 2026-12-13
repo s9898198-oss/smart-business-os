@@ -43,7 +43,7 @@ export default async function InboxThreadPage({ params, searchParams }: { params
   return (
     <>
       <div className="px-5 md:px-0">
-        <PageHeader eyebrow={<Link href={base} className="hover:underline underline-offset-4">粉專訊息</Link>} title={th.contact_name || "（沒有名稱）"}
+        <PageHeader back={{ href: base, label: "粉專訊息" }} title={th.contact_name || "（沒有名稱）"}
           description={`${PLATFORM_LABEL[th.platform]} 私訊・${th.message_count} 則${th.last_message_at ? `・最後一則 ${formatDateTime(th.last_message_at)}` : ""}`} />
       </div>
       <div className="px-5 md:px-0"><Notice kind="info">只讀：BOS 這一版不會回覆或追訪客人。要回覆請照舊在均祐企業或 Meta 收件匣，避免兩邊重複發訊息。</Notice></div>

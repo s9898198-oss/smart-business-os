@@ -5,13 +5,15 @@ import { moduleGate } from "@/lib/module-gate";
 import { EmptyState, Notice, PageHeader, Panel, Section, Status, formatDate, formatDateTime, todayTaipei } from "@/components/ui/misc";
 import { Input, Select } from "@/components/ui/field";
 import { ActionForm, L, Textarea } from "@/components/ui/action-form";
+import { ORDER_STATUS } from "../../order/labels";
+import { formatMoney } from "@/lib/pricing";
 import { addIdentity, addNote, addTask, recordConsent, setIdentityStatus, setStage, setTaskStatus, updateCustomer } from "../actions";
 
 const KIND_LABEL: Record<string, string> = { created: "建立", note: "備註", stage: "階段", identity: "管道", consent: "同意", task: "追蹤", quote: "報價", order: "訂單", payment: "收款" };
 
-export default async function CustomerPage({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<{ dup?: string }> }) {
+export default async function CustomerPage({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<{ dup?: string; caseFailed?: string }> }) {
   const { slug, id } = await params;
-  const { dup } = await searchParams;
+  const { dup, caseFailed } = await searchParams;
   const gate = await moduleGate(slug, "crm");
   const base = `/app/${slug}/crm`;
   if (!gate.ok) return (<><div className="px-5 md:px-0"><PageHeader eyebrow={gate.ctx.tenant.name} title="客戶" /></div><Panel><EmptyState title={gate.title} body={gate.body} /></Panel></>);
@@ -29,6 +31,11 @@ export default async function CustomerPage({ params, searchParams }: { params: P
     supabase.from("customer_events").select("id, kind, summary, created_at").eq("tenant_id", ctx.tenant.id).eq("customer_id", id).order("id", { ascending: false }).limit(200),
     supabase.from("inbox_threads").select("id, platform, contact_name, last_message_at, last_direction, message_count").eq("tenant_id", ctx.tenant.id).eq("customer_id", id).order("last_message_at", { ascending: false, nullsFirst: false }),
   ]);
+  // 這位客人的案件（業主 12/13：點客戶就直接看到他的資料和相關案件；從這裡點進案件，返回會回到這位客人）
+  const canOrders = ctx.activeModules.has("order") && ctx.permissions.has("module.order");
+  const { data: orders } = canOrders
+    ? await supabase.from("orders").select("id, code, title, total, paid_total, status, signed_on").eq("tenant_id", ctx.tenant.id).eq("customer_id", id).order("created_at", { ascending: false }).limit(50)
+    : { data: null };
   const chName = new Map((channels ?? []).map((x) => [x.key, x.name]));
   // 每個管道的最新同意狀態（紀錄只新增，最新一筆就是目前狀態）
   const consentNow = new Map<string, { status: string; source: string; created_at: string }>();
@@ -42,10 +49,11 @@ export default async function CustomerPage({ params, searchParams }: { params: P
   return (
     <>
       <div className="px-5 md:px-0">
-        <PageHeader eyebrow={<Link href={base} className="hover:underline underline-offset-4">客戶</Link>} title={c.name}
+        <PageHeader back={{ href: base, label: "客戶" }} title={c.name}
           description={[c.company, c.phone, c.email].filter(Boolean).join("・") || undefined}
           actions={c.status === "archived" ? <Status kind="muted">已封存</Status> : undefined} />
       </div>
+      {caseFailed ? <div className="px-5 md:px-0"><Notice kind="warn">客戶已建立，但案件沒有建成功（可能是金額或權限問題）。請到「報價與案件」為這位客戶新增案件。</Notice></div> : null}
       {dup ? <div className="px-5 md:px-0"><Notice kind="warn">客戶已建立，但你填的管道帳號已經屬於另一位客人，所以沒有綁定。系統不會自動合併，請確認是不是同一人。</Notice></div> : null}
 
       <Panel className="px-5 md:px-6 py-4">
@@ -58,6 +66,28 @@ export default async function CustomerPage({ params, searchParams }: { params: P
           </L>
         </ActionForm>
       </Panel>
+
+      {canOrders ? (
+        <Section title="案件" aside={orders?.length ? `${orders.length} 件` : undefined}>
+          <Panel>
+            {!orders?.length ? <p className="m-0 px-5 md:px-6 py-4 text-[14px] text-muted-foreground">還沒有案件。</p> : (
+              <ul className="m-0 p-0 list-none">
+                {orders.map((o) => (
+                  <li key={o.id} className="border-b border-border last:border-b-0">
+                    <Link href={`/app/${slug}/order/${o.id}`} className="flex items-center justify-between gap-4 px-5 md:px-6 py-3 hover:bg-hover state-transition focus-ring">
+                      <span className="flex flex-col gap-0.5 min-w-0">
+                        <span className="font-medium [overflow-wrap:anywhere]">{o.title || o.code}</span>
+                        <span className="text-[13px] text-muted-foreground flex flex-wrap items-center gap-x-3">{o.signed_on ? `${formatDate(o.signed_on)} 簽約` : o.code}<Status kind={ORDER_STATUS[o.status]?.tone ?? "muted"}>{ORDER_STATUS[o.status]?.label ?? o.status}</Status></span>
+                      </span>
+                      <span className="shrink-0 tabular-nums font-semibold">{formatMoney(o.total)}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+        </Section>
+      ) : null}
 
       <Section title="追蹤任務" aside="這階段只提醒你自己，不會自動傳訊息給客人">
         <Panel>
@@ -144,7 +174,7 @@ export default async function CustomerPage({ params, searchParams }: { params: P
         </Section>
       ) : null}
 
-      <Section title="聯絡同意" aside="撤回後，這個管道的待辦追蹤會自動取消">
+      <Section fold title="聯絡同意" aside="撤回後，這個管道的待辦追蹤會自動取消">
         <Panel>
           {consentChannels.length === 0 ? <p className="m-0 px-5 md:px-6 pt-4 text-[13px] text-muted-foreground">還沒有紀錄。</p> : null}
           {consentChannels.map((ch) => {
@@ -173,7 +203,7 @@ export default async function CustomerPage({ params, searchParams }: { params: P
         </Panel>
       </Section>
 
-      <Section title="時間軸">
+      <Section fold title="時間軸與備註" aside={events?.length ? `${events.length} 筆` : undefined}>
         <Panel>
           <div className="px-5 md:px-6 py-4 border-b border-border">
             <ActionForm action={addNote} hidden={{ slug, customerId: id }} submit="新增備註" resetOnSuccess>
@@ -194,7 +224,7 @@ export default async function CustomerPage({ params, searchParams }: { params: P
         </Panel>
       </Section>
 
-      <Section title="基本資料">
+      <Section fold title="編輯基本資料">
         <Panel className="px-5 md:px-6 py-5">
           <ActionForm action={updateCustomer} hidden={{ slug, id }} submit="儲存">
             <div className="grid gap-3 md:grid-cols-3">

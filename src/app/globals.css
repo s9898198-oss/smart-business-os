@@ -169,6 +169,23 @@ body {
 a { color: inherit; text-decoration: none; }
 ::selection { background: var(--foreground); color: var(--on-foreground); }
 input, select, textarea, button { font: inherit; }
+
+/* 手機、平板（觸控螢幕）：整個 App 長按都不跳任何視窗——
+   不跳連結預覽（打開／加入閱讀列表／拷貝連結／分享）、不跳圖片存檔、不選到文字。
+   只有輸入框保留原本行為，才能長按貼上、移動游標。電腦用滑鼠不受影響，文字照樣可以選取複製。 */
+@media (hover: none) and (pointer: coarse) {
+  html {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  a, img, svg { -webkit-user-drag: none; }
+  input, textarea, select, [contenteditable]:not([contenteditable="false"]) {
+    -webkit-touch-callout: default;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+}
 }
 /* 小標：英文字母間距、全大寫，用於區塊分類標籤 */
 @utility label-caps {
@@ -252,4 +269,16 @@ html[data-splash] { --splash-hold: 650ms; }
 @keyframes ws-flow-in {
   from { color: var(--muted-foreground); opacity: 0.35; filter: blur(3px); transform: translateY(5px); }
   to { color: var(--foreground); opacity: 1; filter: blur(0); transform: none; }
+}
+
+/* 回到上一頁時：剛剛點進去的那一列亮一下（灰底＋左邊一條黑線），兩秒多慢慢淡掉，讓人一眼找到 */
+[data-recall] { position: relative; animation: recall-bg 2400ms ease-out both; }
+[data-recall]::before {
+  content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; border-radius: 3px;
+  background: var(--foreground); animation: recall-bar 2400ms ease-out both; pointer-events: none;
+}
+@keyframes recall-bg { 0%, 35% { background-color: var(--muted); } 100% { background-color: transparent; } }
+@keyframes recall-bar { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  [data-recall] { animation: none; background-color: var(--muted); }
 }

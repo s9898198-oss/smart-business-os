@@ -39,7 +39,8 @@ export default async function TenantDetail({ params, searchParams }: { params: P
         {sp.created ? <Notice kind="ok">商家已建立。下一步：在下方「邀請成員」邀請這家商家的老闆。</Notice> : null}
         {sp.logo_error ? <Notice kind="warn">標誌沒有上傳成功（格式或大小不符），其他資料已建立。</Notice> : null}
         <PageHeader
-          eyebrow={<>商家清單 / {industryLabel(t.industry_key, t.industry_custom, ind?.name)}</>}
+          back={{ href: "/admin", label: "商家清單" }}
+          eyebrow={industryLabel(t.industry_key, t.industry_custom, ind?.name)}
           title={t.name}
           actions={
             <form action={setTenantStatus}>

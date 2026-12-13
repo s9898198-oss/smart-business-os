@@ -21,7 +21,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ slug:
   return (
     <>
       <div className="px-5 md:px-0"><PageHeader eyebrow={`商家編號 ${ctx.tenant.id}`} title="商家設定" /></div>
-      <SettingsForm slug={slug} tenant={ctx.tenant} />
+      <SettingsForm slug={slug} tenant={ctx.tenant} showBranding={ctx.tenant.isPlatform} />
       {/* 其他設定：銷售階段（客戶頁不再放按鈕，改從這裡進）、均祐企業搬遷 */}
       {hasCrm || isMigration ? (
         <div className="px-5 md:px-0 flex flex-wrap gap-2">

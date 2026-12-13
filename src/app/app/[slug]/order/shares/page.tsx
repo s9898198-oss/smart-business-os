@@ -24,7 +24,7 @@ export default async function SharesPage({ params, searchParams }: { params: Pro
   const sp = await searchParams;
   const gate = await moduleGate(slug, "order");
   const base = `/app/${slug}/order`;
-  const header = <div className="px-5 md:px-0"><PageHeader eyebrow={<Link href={base} className="hover:underline underline-offset-4">報價與案件</Link>} title="分潤報表" description="依成交當下的拆帳與分潤比例計算；之後改比例不影響舊案件。這裡只計算，不會自動撥款。" /></div>;
+  const header = <div className="px-5 md:px-0"><PageHeader back={{ href: base, label: "報價與案件" }} title="分潤報表" description="依成交當下的拆帳與分潤比例計算；之後改比例不影響舊案件。這裡只計算，不會自動撥款。" /></div>;
   if (!gate.ok) return (<>{header}<Panel><EmptyState title={gate.title} body={gate.body} /></Panel></>);
   const { ctx } = gate;
   if (!ctx.permissions.has("revenue.manage")) {

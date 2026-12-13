@@ -2,19 +2,21 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { industryLabel, logoPublicUrl } from "@/lib/tenant";
 import { Plus } from "lucide-react";
-import { PageHeader, Panel, Section, Status, EmptyState, StatStrip, Tag, formatDate, todayTaipei } from "@/components/ui/misc";
+import { PageHeader, Panel, Section, Status, EmptyState, StatStrip, Tag, formatDate, formatDateTime, todayTaipei } from "@/components/ui/misc";
 import { WorkspaceMark } from "@/components/shell";
 
 export const metadata = { title: "商家清單" };
 
 export default async function AdminHome() {
   const supabase = await createClient();
-  const [{ data: tenants }, { data: modules }] = await Promise.all([
+  const [{ data: tenants }, { data: modules }, { data: links }] = await Promise.all([
     supabase
       .from("tenants")
       .select("id, slug, name, status, tenant_branding(primary_color, logo_path), created_at, industry_key, industry_custom, industry_templates(name), tenant_entitlements(module_key, status, expires_on), memberships(status, roles(key))")
       .order("created_at", { ascending: false }),
     supabase.from("modules").select("key, name").order("sort_order"),
+    // 串接狀態（不含權杖：權杖在另一張表，平台管理員也讀不到）
+    supabase.from("tenant_integrations").select("id, tenant_id, provider, status, account_name, token_last4, token_expires_at, data_access_expires_at, last_event_at, last_error").neq("status", "disconnected"),
   ]);
   const today = todayTaipei();
   const modName = (k: string) => modules?.find((m) => m.key === k)?.name ?? k;
@@ -114,6 +116,27 @@ export default async function AdminHome() {
           </>
         )}
       </Panel>
+      </Section>
+      <Section title="串接狀態" aside={<span className="flex items-center gap-3"><span>{(links ?? []).length} 個連結中</span><Link href="/admin/integrations" className="underline">設定診斷</Link></span>}>
+        <Panel>
+          {!(links ?? []).length ? <EmptyState title="還沒有商家連結第三方帳號" body="商家老闆在自己後台的「串接管理」連結 Instagram 後，狀態會出現在這裡。" /> : (
+            <ul className="m-0 p-0 list-none">
+              {(links ?? []).map((l) => {
+                const t = rows.find((x) => x.id === l.tenant_id);
+                return (
+                  <li key={l.id} className="grid gap-1 px-5 md:px-6 py-3 border-b border-border last:border-b-0 md:grid-cols-[minmax(0,1fr)_auto] md:items-center text-[14px]">
+                    <span className="flex flex-col gap-0.5 min-w-0">
+                      <span className="flex flex-wrap items-center gap-2"><span className="font-medium">{t?.name ?? "（商家）"}</span><Tag>{l.provider === "instagram" ? "IG" : l.provider}</Tag><span className="text-muted-foreground">@{l.account_name}・末 4 碼 {l.token_last4 || "—"}</span></span>
+                      <span className="text-[13px] text-muted-foreground">最後收到 {l.last_event_at ? formatDateTime(l.last_event_at) : "—"}{l.data_access_expires_at ? `・資料存取到期 ${formatDate(l.data_access_expires_at.slice(0, 10))}` : ""}{l.token_expires_at ? `・權杖到期 ${formatDate(l.token_expires_at.slice(0, 10))}` : ""}</span>
+                      {l.last_error ? <span className="text-[13px] text-danger">{l.last_error}</span> : null}
+                    </span>
+                    {l.status === "connected" ? <Status kind="ok">已連結</Status> : l.status === "expired" ? <Status kind="danger">已失效</Status> : <Status kind="warn">異常</Status>}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Panel>
       </Section>
     </>
   );

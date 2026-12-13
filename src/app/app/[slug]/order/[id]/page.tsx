@@ -77,7 +77,7 @@ export default async function CasePage({ params }: { params: Promise<{ slug: str
   return (
     <>
       <div className="px-5 md:px-0">
-        <PageHeader eyebrow={<Link href={base} className="hover:underline underline-offset-4">報價與案件</Link>} title={o.title || o.code}
+        <PageHeader back={{ href: base, label: "報價與案件" }} title={o.title || o.code}
           description={<span><Link href={`/app/${slug}/crm/${o.customer_id}`} className="underline underline-offset-4">{c?.name}</Link>・<span className="font-mono">{o.code}</span>{o.signed_on ? `・${formatDate(o.signed_on)} 簽約` : ""}</span>}
           actions={<span className="flex items-center gap-3">{o.delivered_at ? <Status kind="ok">已結案</Status> : active ? <Status kind={due.tone}>{due.text}</Status> : null}<Status kind={st.tone}>{st.label}</Status></span>} />
       </div>
@@ -305,7 +305,7 @@ export default async function CasePage({ params }: { params: Promise<{ slug: str
       ) : null}
 
       {showGrant ? (
-        <Section title="付清後開通功能" aside="收款全部確認入帳後，自動開通給指定的商家">
+        <Section fold title="付清後開通功能" aside="收款全部確認入帳後，自動開通給指定的商家">
           <Panel className="px-5 md:px-6 py-5 flex flex-col gap-4">
             <p className="m-0 text-[14px]">會開通：{grantModules.map((k) => modName.get(k) ?? k).join("、")}</p>
             {(grants ?? []).length ? (
@@ -332,7 +332,7 @@ export default async function CasePage({ params }: { params: Promise<{ slug: str
         </Section>
       ) : null}
 
-      <Section title="成交內容" aside="成交當下的價格，之後改價不影響">
+      <Section fold title="成交內容" aside="成交當下的價格，之後改價不影響">
         <Panel>
           <ul className="m-0 p-0 list-none">
             {(items ?? []).map((it) => (
@@ -345,7 +345,7 @@ export default async function CasePage({ params }: { params: Promise<{ slug: str
         </Panel>
       </Section>
 
-      <Section title="案件資訊">
+      <Section fold title="編輯案件資訊、結案或取消">
         <Panel className="px-5 md:px-6 py-5">
           <ActionForm action={updateOrder} hidden={{ slug, id }} submit="儲存">
             <div className="grid gap-3 md:grid-cols-4">

@@ -64,7 +64,7 @@ export default async function WorkBatchPage({ params }: { params: Promise<{ slug
   return (
     <>
       <div className="px-5 md:px-0">
-        <PageHeader eyebrow={<Link href={base} className="hover:underline underline-offset-4">作品檔案</Link>} title={b.brand || b.account || "作品"}
+        <PageHeader back={{ href: base, label: "作品檔案" }} title={b.brand || b.account || "作品"}
           description={[b.made_at ? `${formatDate(b.made_at.slice(0, 10))} 製作` : "", b.ratio ? `比例 ${b.ratio}` : "", `${fs.length} 個檔案、${formatBytes(fs.reduce((a, f) => a + Number(f.size_bytes), 0))}`, b.folder].filter(Boolean).join("・")} />
       </div>
 

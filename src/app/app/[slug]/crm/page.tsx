@@ -8,12 +8,18 @@ import { cn } from "@/lib/cn";
 import { setTaskStatus } from "./actions";
 import { dueLabel } from "../order/labels";
 
-export default async function CrmPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ q?: string; stage?: string; archived?: string }> }) {
+export default async function CrmPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ q?: string; stage?: string; archived?: string; todo?: string; from?: string }> }) {
   const { slug } = await params;
   const sp = await searchParams;
   const gate = await moduleGate(slug, "crm");
   const base = `/app/${slug}/crm`;
-  const header = (
+  // 業主 12/13：點待處理「今天要追蹤」→ 只列出要追蹤的客人，返回回到原本那頁（報價與案件或今日總覽）
+  const todo = sp.todo === "followup";
+  const header = todo ? (
+    <div className="px-5 md:px-0">
+      <PageHeader back={sp.from === "order" ? { href: `/app/${slug}/order`, label: "報價與案件" } : { href: `/app/${slug}`, label: "今日總覽" }} title="今天要追蹤" description="今天到期和已經逾期的追蹤。點客人名字看他的資料，處理完按「完成」或返回接著下一位。" />
+    </div>
+  ) : (
     <div className="px-5 md:px-0">
       <PageHeader eyebrow={gate.ctx.tenant.name} title="客戶" description="一位客人可以綁多個管道；暱稱一樣也不會被自動合併。"
         actions={gate.ok ? (
@@ -85,13 +91,12 @@ export default async function CrmPage({ params, searchParams }: { params: Promis
     </Link>
   );
 
-  return (
+  const followups = (
     <>
-      {header}
-
-      {(tasks ?? []).length ? (
+      {(tasks ?? []).length || todo ? (
         <Section title="今天要追蹤" aside={`${(tasks ?? []).length} 件（含逾期）`}>
           <Panel>
+            {!(tasks ?? []).length ? <p className="m-0 px-5 md:px-6 py-4 text-[14px] text-muted-foreground">今天沒有要追蹤的客人。</p> : null}
             <ul className="m-0 p-0 list-none">
               {(tasks ?? []).map((t) => {
                 const c = (Array.isArray(t.customers) ? t.customers[0] : t.customers) as { name: string } | null;
@@ -109,6 +114,15 @@ export default async function CrmPage({ params, searchParams }: { params: Promis
           </Panel>
         </Section>
       ) : null}
+    </>
+  );
+  if (todo) return (<>{header}{followups}<p className="m-0 px-5 md:px-0 text-[14px]"><Link href={base} className="underline underline-offset-4">看全部客戶</Link></p></>);
+
+  return (
+    <>
+      {header}
+
+      {followups}
 
       <Section title="客戶名單">
         <div className="flex gap-2 overflow-x-auto px-5 md:px-0 pb-1">

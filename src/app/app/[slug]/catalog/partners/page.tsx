@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { EmptyState, PageHeader, Panel, Section, Status, todayTaipei } from "@/components/ui/misc";
 import { Input, Select } from "@/components/ui/field";
@@ -11,7 +10,7 @@ export default async function PartnersPage({ params }: { params: Promise<{ slug:
   const { slug } = await params;
   const gate = await catalogGate(slug);
   const base = `/app/${slug}/catalog`;
-  const header = <div className="px-5 md:px-0"><PageHeader eyebrow={<Link href={base} className="hover:underline underline-offset-4">商品與價格</Link>} title="合作夥伴與分潤" description="記錄和誰合作、每個商品分多少。這階段只計算與出報表，不會自動撥款。" /></div>;
+  const header = <div className="px-5 md:px-0"><PageHeader back={{ href: base, label: "商品與價格" }} title="合作夥伴與分潤" description="記錄和誰合作、每個商品分多少。這階段只計算與出報表，不會自動撥款。" /></div>;
   if (!gate.ok) return (<>{header}<Panel><EmptyState title={gate.title} body={gate.body} /></Panel></>);
   const { ctx } = gate;
   if (!ctx.permissions.has("revenue.manage")) {

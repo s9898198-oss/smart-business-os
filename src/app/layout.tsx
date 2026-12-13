@@ -35,6 +35,8 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <SplashScript />
         {/* iPhone 的 Safari 預設不顯示「按下去」的樣式（:active），加一個空的觸控監聽就會顯示 */}
         <script dangerouslySetInnerHTML={{ __html: "document.addEventListener('touchstart',function(){},{passive:true});" }} />
+        {/* Android 長按連結、圖片會跳「在新分頁開啟／下載」選單，CSS 擋不住，要在這裡擋掉；輸入框照常可以長按貼上 */}
+        <script dangerouslySetInnerHTML={{ __html: "if(matchMedia('(hover: none) and (pointer: coarse)').matches){document.addEventListener('contextmenu',function(e){var t=e.target;if(t&&t.closest&&t.closest('input,textarea,select,[contenteditable]:not([contenteditable=\"false\"])'))return;e.preventDefault();});}" }} />
       </head>
       <body className="min-h-dvh antialiased">
         <Splash />

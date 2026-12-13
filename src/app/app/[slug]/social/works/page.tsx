@@ -20,7 +20,7 @@ export default async function WorksPage({ params, searchParams }: { params: Prom
   const base = `/app/${slug}/social/works`;
   const header = (
     <div className="px-5 md:px-0">
-      <PageHeader eyebrow={<Link href={`/app/${slug}/social`} className="hover:underline underline-offset-4">社群行銷</Link>} title="作品檔案"
+      <PageHeader back={{ href: `/app/${slug}/social`, label: "社群行銷" }} title="作品檔案"
         description="工作室做好的貼文圖、文案、企劃和客戶參考圖。放在有權限保護的雲端，只有能用社群行銷的人看得到；每個檔案都核對過跟原檔一模一樣。" />
     </div>
   );

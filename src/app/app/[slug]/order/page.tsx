@@ -6,24 +6,30 @@ import { Input, Select } from "@/components/ui/field";
 import { ActionForm, L } from "@/components/ui/action-form";
 import { formatMoney } from "@/lib/pricing";
 import { cn } from "@/lib/cn";
-import { createManualOrder, createQuote } from "./actions";
-import { DAY_MODE, ORDER_STATUS, QUOTE_STATUS, dueLabel, type Deliverable } from "./labels";
+import { createQuote } from "./actions";
+import { ORDER_STATUS, QUOTE_STATUS, dueLabel, type Deliverable } from "./labels";
 import { loadCaseSocial } from "@/lib/social/case-posts";
-import { casesByMonth, taipeiDay } from "@/lib/finance/month-detail";
+import { taipeiDay } from "@/lib/finance/month-detail";
+import { InboxVolumeSection } from "@/components/inbox-volume";
+import { loadInboxVolume } from "@/lib/inbox/volume";
 
-export default async function OrderPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ tab?: string; month?: string }> }) {
+export default async function OrderPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ tab?: string; month?: string; todo?: string; period?: string | string[] }> }) {
   const { slug } = await params;
   const sp = await searchParams;
   const gate = await moduleGate(slug, "order");
   const base = `/app/${slug}/order`;
-  const header = <div className="px-5 md:px-0"><PageHeader eyebrow={gate.ctx.tenant.name} title="報價與案件" description="報價成交後自動變成案件；也可以直接新增案件。準備期從簽約隔天起算，剩 7 天、剩 3 天、到期當天會提醒。" /></div>;
+  // 業主 12/13：點這頁上方「待收款案件」→ 標題就是待收款案件、下面直接列出來；處理完一筆按返回接著下一筆
+  const todo = sp.todo === "unpaid" ? "unpaid" : null;
+  const header = todo
+    ? <div className="px-5 md:px-0"><PageHeader back={{ href: base, label: "報價與案件" }} title="待收款案件" description="還沒收齊款的進行中案件（未收款、部分收款）。點一筆記收款，處理完按返回接著下一筆。" /></div>
+    : <div className="px-5 md:px-0"><PageHeader eyebrow={gate.ctx.tenant.name} title="報價與案件" description="報價成交後自動變成案件；新客戶在「新增客戶」選服務內容也會直接建立案件。準備期從簽約隔天起算，剩 7 天、剩 3 天、到期當天會提醒。" /></div>;
   if (!gate.ok) return (<>{header}<Panel><EmptyState title={gate.title} body={gate.body} /></Panel></>);
   const { ctx } = gate;
-  const tab = sp.tab === "quotes" ? "quotes" : sp.tab === "closed" ? "closed" : "cases";
+  const tab = sp.tab === "quotes" ? "quotes" : sp.tab === "closed" ? "closed" : sp.tab === "prep" ? "prep" : "cases";
   const canMoney = ctx.permissions.has("revenue.manage");
   const today = todayTaipei();
   const thisMonth = today.slice(0, 7);
-  // 業主 12/13：這頁不放經營數字（今日總覽有），改成「每月案件」，點某個月只看那個月簽的案件
+  // 業主 12/13：這頁不放經營數字（今日總覽有）；點今日總覽「每月案件」的某個月 → 這頁只看那個月簽的案件
   const pick = /^\d{4}-(0[1-9]|1[0-2])$/.test(sp.month ?? "") ? sp.month! : null;
   const supabase = await createClient();
 
@@ -35,6 +41,9 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   ]);
   const open = (orders ?? []).filter((o) => o.status !== "cancelled" && !o.delivered_at);
   const closed = (orders ?? []).filter((o) => o.status === "cancelled" || o.delivered_at);
+  // 進行中＝已開始營運；未進行＝還在準備期、還沒開始營運
+  const running = open.filter((o) => o.started_on);
+  const notStarted = open.filter((o) => !o.started_on);
   const left = new Map<string, number | null>();
   await Promise.all(open.filter((o) => o.due_on).map(async (o) => {
     const { data } = await supabase.rpc("prep_days_left", { p_due: o.due_on, p_mode: o.day_mode, p_holidays: o.holidays ?? [] });
@@ -42,12 +51,14 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   }));
   // 社群發布狀況（綁了社群帳號的案件才有；沒有社群權限時讀不到，自然不顯示）
   const signedMonth = (o: { signed_on: string | null; created_at: string }) => (o.signed_on ?? taipeiDay(o.created_at)).slice(0, 7);
-  // 最近 6 個月放成一排格子；更早、有案件的月份放在下面一行小字
-  const allMonths = casesByMonth(orders ?? [], thisMonth, 36);
-  const months = allMonths.slice(0, 6), older = allMonths.slice(6).filter((m) => m.count > 0);
+  // 業主 12/13：「待處理」跟「每月案件」互換到這頁；待處理後來換成「訊息統計」（FB／IG／總數，下面有待收款、待回覆、待追蹤連結）
+  const volume = todo ? null : await loadInboxVolume(supabase, ctx, sp.period);
+  // 切換統計期間時保留目前的分頁和月份
+  const orderQuery = Object.fromEntries(Object.entries({ tab: sp.tab, month: sp.month }).filter(([, v]) => typeof v === "string" && v)) as Record<string, string>;
   const picked = pick ? (orders ?? []).filter((o) => o.status !== "cancelled" && signedMonth(o) === pick).sort((a, b) => (a.signed_on ?? "").localeCompare(b.signed_on ?? "")) : [];
   const monthName = (m: string) => (m.slice(0, 4) === thisMonth.slice(0, 4) ? `${Number(m.slice(5))} 月` : `${m.slice(0, 4)} 年 ${Number(m.slice(5))} 月`);
-  const listed = pick ? picked : tab === "quotes" ? [] : tab === "closed" ? closed : open;
+  const unpaid = open.filter((o) => o.status === "pending" || o.status === "partial");
+  const listed = todo ? unpaid : pick ? picked : tab === "quotes" ? [] : tab === "closed" ? closed : tab === "prep" ? notStarted : running;
   const social = await loadCaseSocial(supabase, ctx.tenant.id, listed.map((o) => ({ id: o.id, service_end_on: o.service_end_on, due_on: o.due_on, deliverables: (o.order_deliverables ?? []) as Deliverable[] })));
   const stages = open.map((o) => dueLabel(left.get(o.id), o.due_on, o, today).stage);
   const count = (k: string) => stages.filter((x) => x === k).length;
@@ -58,50 +69,12 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
     </Link>
   );
 
-  return (
-    <>
-      {header}
-      <Section title="每月案件" aside={canMoney ? <span className="flex gap-3"><Link href={`${base}/expenses`} className="underline underline-offset-4">公司費用</Link><Link href={`${base}/shares`} className="underline underline-offset-4">分潤報表</Link></span> : "依簽約日"}>
-        <StatStrip stats={months.map((m) => ({
-          label: monthName(m.month), value: `${m.count} 件`, note: m.count ? `簽約 ${formatMoney(m.total)}` : "沒有新簽",
-          href: pick === m.month ? base : `${base}?month=${m.month}`, active: pick === m.month,
-        }))} />
-        {older.length ? (
-          <p className="m-0 px-5 md:px-0 text-[13px] text-muted-foreground">更早：{older.map((m, i) => (
-            <span key={m.month}>{i ? "・" : ""}<Link href={`${base}?month=${m.month}`} className={cn("underline underline-offset-4", pick === m.month && "text-foreground font-medium")}>{monthName(m.month)}（{m.count} 件）</Link></span>
-          ))}</p>
-        ) : null}
-      </Section>
-      {overdue || dueToday || r3 || r7 ? (
-        <div className="px-5 md:px-0 flex flex-wrap gap-3 text-[14px]">
-          {overdue ? <Status kind="danger">{overdue} 件準備期逾期</Status> : null}
-          {dueToday ? <Status kind="danger">{dueToday} 件今天到期</Status> : null}
-          {r3 ? <Status kind="danger">{r3} 件剩 3 天內</Status> : null}
-          {r7 ? <Status kind="warn">{r7} 件剩 7 天內</Status> : null}
-        </div>
-      ) : null}
-
-      <div className="flex flex-wrap gap-2 px-5 md:px-0">
-        {tabLink("cases", "進行中案件", open.length)}
-        {tabLink("quotes", "報價", (quotes ?? []).filter((q) => q.status === "draft" || q.status === "sent").length)}
-        {tabLink("closed", "已結案／取消", closed.length)}
-      </div>
-
-      {pick ? (
-        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-5 md:px-0">
-          <h2 className="m-0 text-[14px] font-semibold">{monthName(pick)}簽約的案件・{picked.length} 件{picked.length ? `・合計 ${formatMoney(picked.reduce((a, o) => a + Number(o.total), 0))}` : ""}</h2>
-          <span className="flex gap-3 text-[12px] text-muted-foreground">
-            {canMoney ? <Link href={`${base}/numbers?month=${pick}`} className="underline underline-offset-4">看 {monthName(pick)}經營數字</Link> : null}
-            <Link href={base} className="underline underline-offset-4">回到全部案件</Link>
-          </span>
-        </div>
-      ) : null}
-
-      {pick || tab !== "quotes" ? (
+  const listPanel = (
         <Panel>
           {listed.length === 0 ? (
-            pick ? <EmptyState title={`${monthName(pick)}沒有新簽的案件`} body="這裡看的是簽約日；取消的案件不算。" />
-              : <EmptyState title={tab === "cases" ? "目前沒有進行中的案件" : "還沒有結案的案件"} body="報價成交後會自動出現在這裡，也可以從下方直接新增案件。" />
+            todo ? <EmptyState title="沒有待收款的案件" body="進行中的案件都收齊款了。" />
+              : pick ? <EmptyState title={`${monthName(pick)}沒有新簽的案件`} body="這裡看的是簽約日；取消的案件不算。" />
+              : <EmptyState title={tab === "cases" ? "目前沒有進行中的案件" : tab === "prep" ? "目前沒有準備中的案件" : "還沒有結案的案件"} body="在「客戶 → 新增客戶」選服務內容，或報價成交後，案件會自動出現在這裡。" />
           ) : (
             <ul className="m-0 p-0 list-none">
               {listed.map((o) => {
@@ -136,6 +109,60 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
             </ul>
           )}
         </Panel>
+  );
+  if (todo) {
+    return (
+      <>
+        {header}
+        <div className="px-5 md:px-0 flex items-baseline justify-between gap-3">
+          <h2 className="m-0 text-[14px] font-semibold">{unpaid.length} 件・還差 {formatMoney(unpaid.reduce((x, o) => x + Number(o.total) - Number(o.paid_total), 0))}</h2>
+          <Link href={base} className="text-[12px] text-muted-foreground underline underline-offset-4">看全部案件</Link>
+        </div>
+        {listPanel}
+      </>
+    );
+  }
+
+  return (
+    <>
+      {header}
+      {/* 業主 12/13：「待處理」跟「每月案件」互換位置 → 這頁放待處理（現在是訊息統計），每月案件移到今日總覽 */}
+      {volume ? (
+        <InboxVolumeSection volume={volume} slug={slug} canOrders orderQuery={orderQuery} />
+      ) : (
+        // 沒有客戶權限、只有案件權限的人看不到訊息統計，仍保留待收款提醒
+        <Section title="待處理">
+          <StatStrip stats={[{ label: "待收款案件", value: `${unpaid.length} 件`, note: unpaid.length ? "還沒收齊款" : "都收齊了", href: `${base}?todo=unpaid`, tone: unpaid.length ? "warn" : undefined }]} />
+        </Section>
+      )}
+      {overdue || dueToday || r3 || r7 ? (
+        <div className="px-5 md:px-0 flex flex-wrap gap-3 text-[14px]">
+          {overdue ? <Status kind="danger">{overdue} 件準備期逾期</Status> : null}
+          {dueToday ? <Status kind="danger">{dueToday} 件今天到期</Status> : null}
+          {r3 ? <Status kind="danger">{r3} 件剩 3 天內</Status> : null}
+          {r7 ? <Status kind="warn">{r7} 件剩 7 天內</Status> : null}
+        </div>
+      ) : null}
+
+      <div className="flex flex-wrap gap-2 px-5 md:px-0">
+        {tabLink("cases", "進行中案件", running.length)}
+        {tabLink("prep", "未進行案件", notStarted.length)}
+        {tabLink("quotes", "報價", (quotes ?? []).filter((q) => q.status === "draft" || q.status === "sent").length)}
+        {tabLink("closed", "已結案／取消", closed.length)}
+      </div>
+
+      {pick ? (
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-5 md:px-0">
+          <h2 className="m-0 text-[14px] font-semibold">{monthName(pick)}簽約的案件・{picked.length} 件{picked.length ? `・合計 ${formatMoney(picked.reduce((a, o) => a + Number(o.total), 0))}` : ""}</h2>
+          <span className="flex gap-3 text-[12px] text-muted-foreground">
+            {canMoney ? <Link href={`${base}/numbers?month=${pick}`} className="underline underline-offset-4">看 {monthName(pick)}經營數字</Link> : null}
+            <Link href={base} className="underline underline-offset-4">回到全部案件</Link>
+          </span>
+        </div>
+      ) : null}
+
+      {pick || tab !== "quotes" ? (
+        listPanel
       ) : (
         <Panel>
           {(quotes ?? []).length === 0 ? <EmptyState title="還沒有報價" body="從下方選客戶建立第一張報價。" /> : (
@@ -156,27 +183,6 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
           )}
         </Panel>
       )}
-
-      <Section title="新增案件" aside="不用報價、直接記一筆">
-        <Panel className="px-5 md:px-6 py-5">
-          <ActionForm action={createManualOrder} hidden={{ slug }} submit="新增案件" kind="primary">
-            <div className="grid gap-3 md:grid-cols-3">
-              <L label="案件名稱" className="md:col-span-2"><Input name="title" required maxLength={80} placeholder="品牌短影音｜方案三" /></L>
-              <L label="金額（元）"><Input name="amount" required inputMode="decimal" placeholder="39990" /></L>
-              <L label="客戶">
-                <Select name="customerId" defaultValue=""><option value="">新客戶（填右邊）</option>{(customers ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>
-              </L>
-              <L label="新客戶名稱" hint="上面沒選才需要填"><Input name="newCustomer" maxLength={80} /></L>
-              <L label="簽約日"><Input name="signedOn" type="date" required defaultValue={today} /></L>
-              <L label="準備天數" hint="從簽約隔天起算"><Input name="workDays" inputMode="numeric" defaultValue={25} /></L>
-              <L label="怎麼算"><Select name="dayMode" defaultValue="business">{Object.entries(DAY_MODE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></L>
-              <L label="服務月數" hint="從準備到期日起算，例：方案三 3"><Input name="serviceMonths" inputMode="numeric" placeholder="3" /></L>
-              <L label="休假日" className="md:col-span-3" hint="只有「工作天」才扣，用逗號或空白分開，例：2026-12-25, 2027-01-01"><Input name="holidays" maxLength={1500} /></L>
-              <L label="交付內容" className="md:col-span-2" hint="例：短影音 30、圖文 30（可空白）"><Input name="deliverables" maxLength={300} placeholder="短影音 30、圖文 30" /></L>
-            </div>
-          </ActionForm>
-        </Panel>
-      </Section>
 
       <Section title="新增報價">
         <Panel className="px-5 md:px-6 py-5">

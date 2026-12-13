@@ -1,25 +1,24 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getTenantContext } from "@/lib/tenant";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, Plus } from "lucide-react";
 import { PageHeader, Panel, Section, Status, StatStrip, formatDate, todayTaipei } from "@/components/ui/misc";
 import { NavIcon } from "@/components/shell";
 import { cn } from "@/lib/cn";
 import { createClient } from "@/lib/supabase/server";
+import { InboxVolumeSection } from "@/components/inbox-volume";
+import { loadInboxVolume } from "@/lib/inbox/volume";
 import { MonthlyNumbers, type Pnl } from "./order/monthly-numbers";
-import { shiftMonth } from "@/lib/finance/month-detail";
-
-/** 台北日期字串加天數（YYYY-MM-DD） */
-function addDays(ymd: string, days: number) {
-  const d = new Date(ymd + "T00:00:00Z");
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
+import { casesByMonth, shiftMonth } from "@/lib/finance/month-detail";
+import { formatMoney } from "@/lib/pricing";
 
 export const metadata = { title: "今日總覽" };
 
-export default async function TenantHome({ params }: { params: Promise<{ slug: string }> }) {
-  const { slug } = await params;
+export default async function TenantHome({ params, searchParams }: {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ period?: string | string[]; expense?: string; expected?: string }>;
+}) {
+  const [{ slug }, { period, expense, expected }] = await Promise.all([params, searchParams]);
   const ctx = await getTenantContext(slug);
   if (!ctx) notFound();
   const today = todayTaipei();
@@ -28,32 +27,74 @@ export default async function TenantHome({ params }: { params: Promise<{ slug: s
     .map((m) => ({ m, e: ctx.entitlements.find((x) => x.module_key === m.key) }))
     .filter(({ e }) => e && e.status !== "suspended");
 
-  const soon = addDays(today, 30);
-  const expiredCount = rows.filter(({ e }) => e!.expires_on && e!.expires_on < today).length;
-  const soonCount = rows.filter(({ e }) => e!.expires_on && e!.expires_on >= today && e!.expires_on <= soon).length;
-
   // 本月經營數字（業主 12/13：要出現在今日總覽）：有開「報價與案件」、而且有看營收權限的人才看得到
   const month = today.slice(0, 7);
   const prevMonth = shiftMonth(month, -1);
   const canMoney = ctx.activeModules.has("order") && ctx.permissions.has("module.order") && ctx.permissions.has("revenue.manage");
-  const pnl = canMoney ? ((await (await createClient()).rpc("monthly_pnl", { p_tenant: ctx.tenant.id, p_month: `${month}-01` })).data as Pnl[] | null)?.[0] ?? null : null;
+  const db = await createClient();
+  const canOrders = ctx.activeModules.has("order") && ctx.permissions.has("module.order");
+  // 業主 12/13：「每月案件」跟「待處理」互換位置 → 今日總覽放每月案件；
+  // 待處理後來換成「訊息統計」，跟著待處理放在「報價與案件」頁。沒開報價與案件的人看不到那頁，訊息統計就留在這裡。
+  const [pnlResult, signedRes, volume] = await Promise.all([
+    canMoney ? db.rpc("monthly_pnl", { p_tenant: ctx.tenant.id, p_month: `${month}-01` }) : null,
+    canOrders ? db.from("orders").select("status, signed_on, created_at, total").eq("tenant_id", ctx.tenant.id).limit(5000) : null,
+    canOrders ? null : loadInboxVolume(db, ctx, period),
+  ]);
+  const pnl = (pnlResult?.data as Pnl[] | null)?.[0] ?? null;
+  const allMonths = canOrders ? casesByMonth(signedRes?.data ?? [], month, 36) : [];
+  const months = allMonths.slice(0, 6), older = allMonths.slice(6).filter((m) => m.count > 0);
+  const monthName = (m: string) => (m.slice(0, 4) === month.slice(0, 4) ? `${Number(m.slice(5))} 月` : `${m.slice(0, 4)} 年 ${Number(m.slice(5))} 月`);
+  const orderBase = `/app/${slug}/order`;
+  const addExpenseHref = `${orderBase}/expenses/new`;
+  const addExpenseClass = "items-center justify-center gap-1 rounded-full bg-foreground text-on-foreground font-semibold whitespace-nowrap hover:bg-primary-hover state-transition focus-ring";
+  // 從「＋新增支出」記錄完回來：告訴他記好了；記到別的月份（補記上個月）就說這筆不算在本月數字裡
+  const savedMonth = typeof expense === "string" && /^\d{4}-\d{2}$/.test(expense) ? expense : null;
+  const savedNote = !savedMonth ? null : expected ? "已記成預計扣款。預計扣款不算進當月費用，扣款後到公司費用按「已扣款」才會算進來。" : savedMonth === month ? "已記錄這筆支出，下面是更新後的本月數字。" : `已記錄，這筆記在 ${monthName(savedMonth)}，不算在本月數字裡。`;
 
   return (
     <>
       <div className="px-5 md:px-0"><PageHeader eyebrow={`${dateLabel}・${ctx.tenant.industryName}`} title="今日總覽" /></div>
 
       {pnl ? (
-        <Section title={`${Number(month.slice(5))} 月經營數字`} aside={<span className="flex gap-3"><Link href={`/app/${slug}/order/numbers`} className="underline underline-offset-4">看明細與算法</Link><Link href={`/app/${slug}/order/numbers?month=${prevMonth}`} className="underline underline-offset-4">上個月</Link></span>}>
+        <Section title={`${Number(month.slice(5))} 月經營數字`} aside={
+          <span className="flex items-center gap-3 whitespace-nowrap">
+            <Link href={`/app/${slug}/order/numbers`} className="underline underline-offset-4">看明細與算法</Link>
+            <Link href={`/app/${slug}/order/numbers?month=${prevMonth}`} className="underline underline-offset-4">上個月</Link>
+            <Link href={addExpenseHref} className={cn(addExpenseClass, "hidden md:inline-flex h-8 px-3 text-[13px]")}>
+              <Plus size={14} strokeWidth={2.5} aria-hidden="true" />新增支出
+            </Link>
+          </span>
+        }>
+          {/* 業主 12/13：記一筆廣告費不用再繞到公司費用往下滑，點這裡直接填表，記錄後回到這裡。手機上單獨一整行，好按也不會擠到標題 */}
+          <div className="px-5 md:hidden">
+            <Link href={addExpenseHref} className={cn(addExpenseClass, "flex w-full h-11 text-[15px]")}>
+              <Plus size={16} strokeWidth={2.5} aria-hidden="true" />新增支出
+            </Link>
+          </div>
+          {savedNote ? <p role="status" className="m-0 px-5 md:px-0 text-[13px] text-ok">{savedNote}</p> : null}
           {/* 業主 12/13：每一格都能點進去看細項、看怎麼算的 */}
           <MonthlyNumbers p={pnl} href={`/app/${slug}/order/numbers`} />
         </Section>
       ) : null}
 
-      <StatStrip stats={[
-        { label: "已開通功能", value: rows.length - expiredCount },
-        { label: "30 天內到期", value: soonCount, tone: "warn", note: soonCount ? "記得續約" : "目前沒有" },
-        { label: "已到期", value: expiredCount, tone: "danger", note: expiredCount ? "請聯絡我們續約" : "目前沒有" },
-      ]} />
+      {/* 業主 12/13：先看本月經營數字，每月案件放在數字正下方（跟待處理互換位置）；點某個月 → 報價與案件只看那個月簽的案件 */}
+      {canOrders ? (
+        <Section title="每月案件" aside={canMoney ? <span className="flex gap-3"><Link href={`${orderBase}/expenses`} className="underline underline-offset-4">公司費用</Link><Link href={`${orderBase}/shares`} className="underline underline-offset-4">分潤報表</Link></span> : "依簽約日"}>
+          <StatStrip stats={months.map((m) => ({
+            label: monthName(m.month), value: `${m.count} 件`, note: m.count ? `簽約 ${formatMoney(m.total)}` : "沒有新簽",
+            href: `${orderBase}?month=${m.month}`,
+          }))} />
+          {older.length ? (
+            <p className="m-0 px-5 md:px-0 text-[13px] text-muted-foreground">更早：{older.map((m, i) => (
+              <span key={m.month}>{i ? "・" : ""}<Link href={`${orderBase}?month=${m.month}`} className="underline underline-offset-4">{monthName(m.month)}（{m.count} 件）</Link></span>
+            ))}</p>
+          ) : null}
+        </Section>
+      ) : volume ? (
+        <InboxVolumeSection volume={volume} slug={slug} canOrders={false} />
+      ) : null}
+
+      {/* 業主 12/13：「已開通功能／30 天內到期／已到期」那排數字目前不需要，拿掉；每個功能卡片上仍看得到到期日 */}
 
       {!pnl ? (
         <Panel className="px-5 py-4 md:px-6 flex gap-3">

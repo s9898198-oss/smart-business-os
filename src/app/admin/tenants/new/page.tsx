@@ -13,7 +13,7 @@ export default async function NewTenantPage() {
   ]);
   return (
     <>
-      <div className="px-5 md:px-0"><PageHeader eyebrow="商家清單" title="新增商家" /></div>
+      <div className="px-5 md:px-0"><PageHeader back={{ href: "/admin", label: "商家清單" }} title="新增商家" /></div>
       <NewTenantForm industries={industries ?? []} modules={(modules ?? []).filter((m) => canGrantModule(m.dev_status)) as { key: string; name: string; description: string; depends_on: string[]; dev_status: string }[]} />
     </>
   );
