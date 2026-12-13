@@ -117,7 +117,7 @@ export default async function AdminHome() {
         )}
       </Panel>
       </Section>
-      <Section title="串接狀態" aside={`${(links ?? []).length} 個連結中`}>
+      <Section title="串接狀態" aside={<span className="flex items-center gap-3"><span>{(links ?? []).length} 個連結中</span><Link href="/admin/integrations" className="underline">設定診斷</Link></span>}>
         <Panel>
           {!(links ?? []).length ? <EmptyState title="還沒有商家連結第三方帳號" body="商家老闆在自己後台的「串接管理」連結 Instagram 後，狀態會出現在這裡。" /> : (
             <ul className="m-0 p-0 list-none">

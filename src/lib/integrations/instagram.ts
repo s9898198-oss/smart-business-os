@@ -17,10 +17,11 @@ const GRAPH = "https://graph.facebook.com";
 
 export function igConfig() {
   return {
-    appId: process.env.META_APP_ID ?? "",
-    appSecret: process.env.META_APP_SECRET ?? "",
-    configId: process.env.META_LOGIN_CONFIG_ID ?? "",
-    verifyToken: process.env.INSTAGRAM_WEBHOOK_VERIFY_TOKEN ?? "",
+    // 前後的空白、換行（從後台複製時常帶到）一律去掉
+    appId: (process.env.META_APP_ID ?? "").trim(),
+    appSecret: (process.env.META_APP_SECRET ?? "").trim(),
+    configId: (process.env.META_LOGIN_CONFIG_ID ?? "").trim(),
+    verifyToken: (process.env.INSTAGRAM_WEBHOOK_VERIFY_TOKEN ?? "").trim(),
     // 舊粉專同步仍使用 META_API_VERSION，獨立更新統一登入。
     version: "v27.0",
   };

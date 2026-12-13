@@ -6,11 +6,21 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:
  * 可以填 32 bytes 的 base64／64 個 16 進位字元；也可以直接填一串 32 字以上的亂碼（系統用 SHA-256 轉成金鑰）。
  * 資料庫裡只有密文；就算資料庫外洩，沒有金鑰也解不開。
  */
+/** 金鑰屬於哪一種格式（不能用就回 null）。設定診斷也用這個判斷，只回格式、不回內容。 */
+export function encryptionKeyFormat(raw: string): "hex" | "base64" | "phrase" | null {
+  const s = raw.trim();
+  if (/^[0-9a-fA-F]{64}$/.test(s)) return "hex";
+  if (/^[A-Za-z0-9+/]{43}=$/.test(s)) return "base64";
+  if (s.length >= 32) return "phrase";
+  return null;
+}
+
 function key(raw = process.env.INTEGRATION_ENCRYPTION_KEY ?? ""): Buffer {
   const s = raw.trim();
-  if (/^[0-9a-fA-F]{64}$/.test(s)) return Buffer.from(s, "hex");
-  if (/^[A-Za-z0-9+/]{43}=$/.test(s)) return Buffer.from(s, "base64");
-  if (s.length >= 32) return createHash("sha256").update(s, "utf8").digest();
+  const f = encryptionKeyFormat(s);
+  if (f === "hex") return Buffer.from(s, "hex");
+  if (f === "base64") return Buffer.from(s, "base64");
+  if (f === "phrase") return createHash("sha256").update(s, "utf8").digest();
   throw new Error("伺服器的 INTEGRATION_ENCRYPTION_KEY 沒有設定或太短（至少 32 個字）");
 }
 

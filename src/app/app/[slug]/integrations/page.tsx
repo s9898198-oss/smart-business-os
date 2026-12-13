@@ -70,7 +70,7 @@ export default async function IntegrationsPage({ params, searchParams }: { param
               <p className="m-0 text-[13px] text-muted-foreground">用 Instagram 或 Facebook 登入，選擇商業資產組合及一個 IG 專業帳號，不需要 Facebook 粉專。BOS 會讀取帳號資料來辨識你的店家，並接收新私訊、建立客戶及標示待回覆的對話。請在 IG 開啟「允許存取訊息」。</p>
             )}
             {!crmOn ? <Notice kind="warn">要先開通「客戶」功能才能接收 IG 私訊。</Notice> : null}
-            {!ready ? <Notice kind="info">平台還沒設定 Meta 應用程式（META_APP_ID、META_APP_SECRET、META_LOGIN_CONFIG_ID、INSTAGRAM_WEBHOOK_VERIFY_TOKEN、INTEGRATION_ENCRYPTION_KEY），設定好之後這裡就能連結。</Notice> : null}
+            {!ready ? <Notice kind="info">平台的 Instagram 串接設定還沒完成，完成後這裡就能連結。（平台管理員可到「平台管理後台 → 串接設定」看是哪一項設定有問題）</Notice> : null}
             <div className="flex flex-wrap items-center gap-3">
               {ready && crmOn ? <a href={connectHref} className="inline-flex items-center h-10 px-4 rounded-[12px] bg-foreground text-on-foreground text-[14px] font-semibold">{live ? (it.status === "connected" ? "重新授權" : "重新授權（修復）") : "連結 Instagram"}</a> : null}
               {live ? <Link href={`/app/${slug}/crm/inbox?f=waiting`} className="inline-flex items-center h-10 px-4 rounded-[12px] border border-border bg-surface text-[14px] font-semibold hover:bg-hover">看客人在等回覆</Link> : null}

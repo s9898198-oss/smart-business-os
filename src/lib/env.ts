@@ -1,4 +1,5 @@
 import "server-only";
+import { resolveSiteUrl } from "@/lib/site-url";
 
 function required(name: string): string {
   const v = process.env[name];
@@ -10,7 +11,8 @@ export const env = {
   supabaseUrl: () => required("NEXT_PUBLIC_SUPABASE_URL"),
   supabasePublishableKey: () => required("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"),
   supabaseSecretKey: () => required("SUPABASE_SECRET_KEY"),
-  siteUrl: () => (process.env.NEXT_PUBLIC_SITE_URL ?? process.env.VERCEL_PROJECT_PRODUCTION_URL?.replace(/^/, "https://") ?? "http://localhost:3000").replace(/\/$/, ""),
+  // 判斷方式寫在 site-url.ts（和平台的串接設定診斷共用同一套）
+  siteUrl: () => resolveSiteUrl().url,
   smtp: () =>
     process.env.SMTP_HOST
       ? {
