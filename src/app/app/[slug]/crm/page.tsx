@@ -8,16 +8,16 @@ import { cn } from "@/lib/cn";
 import { setTaskStatus } from "./actions";
 import { dueLabel } from "../order/labels";
 
-export default async function CrmPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ q?: string; stage?: string; archived?: string; todo?: string }> }) {
+export default async function CrmPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ q?: string; stage?: string; archived?: string; todo?: string; from?: string }> }) {
   const { slug } = await params;
   const sp = await searchParams;
   const gate = await moduleGate(slug, "crm");
   const base = `/app/${slug}/crm`;
-  // 業主 12/13：從今日總覽點「今天要追蹤」→ 只列出要追蹤的客人，返回回今日總覽
+  // 業主 12/13：點待處理「今天要追蹤」→ 只列出要追蹤的客人，返回回到原本那頁（報價與案件或今日總覽）
   const todo = sp.todo === "followup";
   const header = todo ? (
     <div className="px-5 md:px-0">
-      <PageHeader back={{ href: `/app/${slug}`, label: "今日總覽" }} title="今天要追蹤" description="今天到期和已經逾期的追蹤。點客人名字看他的資料，處理完按「完成」或返回接著下一位。" />
+      <PageHeader back={sp.from === "order" ? { href: `/app/${slug}/order`, label: "報價與案件" } : { href: `/app/${slug}`, label: "今日總覽" }} title="今天要追蹤" description="今天到期和已經逾期的追蹤。點客人名字看他的資料，處理完按「完成」或返回接著下一位。" />
     </div>
   ) : (
     <div className="px-5 md:px-0">

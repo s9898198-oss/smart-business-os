@@ -46,7 +46,8 @@ export function buildTenantNav(ctx: TenantContext) {
     ...(ctx.permissions.has("settings.manage") ? [{ href: `${base}/settings/${ctx.tenant.id}`, label: "商家設定", icon: "settings" }] : []),
     ...(ctx.permissions.has("integrations.manage") ? [{ href: `${base}/integrations`, label: "串接管理", icon: "settings" }] : []),
     ...(ctx.permissions.has("audit.read") ? [{ href: `${base}/audit`, label: "操作紀錄", icon: "audit" }] : []),
-    { href: `${base}/permission-test`, label: "權限測試", icon: "test" },
+    // 權限測試是開發用的頁面（業主 12/13：商家不用），只留在平台自己的工作區
+    ...(ctx.tenant.isPlatform ? [{ href: `${base}/permission-test`, label: "權限測試", icon: "test" }] : []),
     { href: `/account?next=${encodeURIComponent(base)}`, label: "帳號安全", icon: "test" },
   ];
   const nav = [home, ...moduleItems, ...expiredItems];

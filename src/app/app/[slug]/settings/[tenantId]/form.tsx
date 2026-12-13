@@ -7,7 +7,8 @@ import { Notice, Panel } from "@/components/ui/misc";
 
 type T = { name: string; contactPhone: string | null; contactEmail: string | null; primaryColor: string; logoUrl: string | null; slug: string; industryName: string };
 
-export function SettingsForm({ slug, tenant }: { slug: string; tenant: T }) {
+/** showBranding：主色、標誌只給平台自己的工作區改（業主 12/13：商家不需要這個功能）；商家的主色、標誌由平台後台設定 */
+export function SettingsForm({ slug, tenant, showBranding }: { slug: string; tenant: T; showBranding: boolean }) {
   const [state, action] = useActionState(updateSettings, undefined);
   const [color, setColor] = useState(tenant.primaryColor);
   return (
@@ -20,6 +21,7 @@ export function SettingsForm({ slug, tenant }: { slug: string; tenant: T }) {
         <Field label="網址代號" hint="由平台設定，無法自行修改"><Input value={tenant.slug} disabled readOnly /></Field>
         <Field label="產業" hint="由平台設定"><Input value={tenant.industryName} disabled readOnly /></Field>
       </Panel>
+      {showBranding ? (
       <Panel className="p-5 md:p-6 flex flex-col gap-4">
         <Field label="主色" htmlFor="color">
           <div className="flex items-center gap-3">
@@ -35,6 +37,7 @@ export function SettingsForm({ slug, tenant }: { slug: string; tenant: T }) {
           </div>
         </Field>
       </Panel>
+      ) : null}
       {state ? <div className="px-5 md:px-0"><Notice kind={state.ok ? "ok" : "error"}>{state.message}</Notice></div> : null}
       <div className="px-5 md:px-0"><SubmitButton kind="primary" className="w-full md:w-auto">儲存</SubmitButton></div>
     </form>

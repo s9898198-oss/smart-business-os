@@ -9,14 +9,8 @@ import { createClient } from "@/lib/supabase/server";
 import { InboxVolumeSection } from "@/components/inbox-volume";
 import { loadInboxVolume } from "@/lib/inbox/volume";
 import { MonthlyNumbers, type Pnl } from "./order/monthly-numbers";
-import { shiftMonth } from "@/lib/finance/month-detail";
-
-/** 台北日期字串加天數（YYYY-MM-DD） */
-function addDays(ymd: string, days: number) {
-  const d = new Date(ymd + "T00:00:00Z");
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
+import { casesByMonth, shiftMonth } from "@/lib/finance/month-detail";
+import { formatMoney } from "@/lib/pricing";
 
 export const metadata = { title: "今日總覽" };
 
@@ -33,26 +27,24 @@ export default async function TenantHome({ params, searchParams }: {
     .map((m) => ({ m, e: ctx.entitlements.find((x) => x.module_key === m.key) }))
     .filter(({ e }) => e && e.status !== "suspended");
 
-  const soon = addDays(today, 30);
-  const expiredCount = rows.filter(({ e }) => e!.expires_on && e!.expires_on < today).length;
-  const soonCount = rows.filter(({ e }) => e!.expires_on && e!.expires_on >= today && e!.expires_on <= soon).length;
-
   // 本月經營數字（業主 12/13：要出現在今日總覽）：有開「報價與案件」、而且有看營收權限的人才看得到
   const month = today.slice(0, 7);
   const prevMonth = shiftMonth(month, -1);
   const canMoney = ctx.activeModules.has("order") && ctx.permissions.has("module.order") && ctx.permissions.has("revenue.manage");
   const db = await createClient();
   const canOrders = ctx.activeModules.has("order") && ctx.permissions.has("module.order");
-  const [pnlResult, volume] = await Promise.all([
+  // 業主 12/13：「每月案件」跟「待處理」互換位置 → 今日總覽放每月案件；
+  // 待處理後來換成「訊息統計」，跟著待處理放在「報價與案件」頁。沒開報價與案件的人看不到那頁，訊息統計就留在這裡。
+  const [pnlResult, signedRes, volume] = await Promise.all([
     canMoney ? db.rpc("monthly_pnl", { p_tenant: ctx.tenant.id, p_month: `${month}-01` }) : null,
-    loadInboxVolume(db, ctx, period),
+    canOrders ? db.from("orders").select("status, signed_on, created_at, total").eq("tenant_id", ctx.tenant.id).limit(5000) : null,
+    canOrders ? null : loadInboxVolume(db, ctx, period),
   ]);
   const pnl = (pnlResult?.data as Pnl[] | null)?.[0] ?? null;
-  // 只有案件權限、沒有客戶權限的使用者仍保留原本的待收款提醒。
-  const unpaid = !volume && canOrders
-    ? await db.from("orders").select("id", { count: "exact", head: true })
-      .eq("tenant_id", ctx.tenant.id).in("status", ["pending", "partial"]).is("delivered_at", null)
-    : null;
+  const allMonths = canOrders ? casesByMonth(signedRes?.data ?? [], month, 36) : [];
+  const months = allMonths.slice(0, 6), older = allMonths.slice(6).filter((m) => m.count > 0);
+  const monthName = (m: string) => (m.slice(0, 4) === month.slice(0, 4) ? `${Number(m.slice(5))} 月` : `${m.slice(0, 4)} 年 ${Number(m.slice(5))} 月`);
+  const orderBase = `/app/${slug}/order`;
 
   return (
     <>
@@ -65,23 +57,24 @@ export default async function TenantHome({ params, searchParams }: {
         </Section>
       ) : null}
 
-      {volume ? (
-        <InboxVolumeSection volume={volume} slug={slug} canOrders={canOrders} />
-      ) : unpaid ? (
-        <Section title="待處理">
-          <StatStrip stats={[{
-            label: "待收款案件", value: unpaid.count === null ? "—" : `${unpaid.count} 件`,
-            note: unpaid.count === null ? "讀取失敗" : unpaid.count ? "還沒收齊款" : "都收齊了",
-            href: `/app/${slug}/order?todo=unpaid`, tone: unpaid.count ? "warn" : undefined,
-          }]} />
+      {/* 業主 12/13：先看本月經營數字，每月案件放在數字正下方（跟待處理互換位置）；點某個月 → 報價與案件只看那個月簽的案件 */}
+      {canOrders ? (
+        <Section title="每月案件" aside={canMoney ? <span className="flex gap-3"><Link href={`${orderBase}/expenses`} className="underline underline-offset-4">公司費用</Link><Link href={`${orderBase}/shares`} className="underline underline-offset-4">分潤報表</Link></span> : "依簽約日"}>
+          <StatStrip stats={months.map((m) => ({
+            label: monthName(m.month), value: `${m.count} 件`, note: m.count ? `簽約 ${formatMoney(m.total)}` : "沒有新簽",
+            href: `${orderBase}?month=${m.month}`,
+          }))} />
+          {older.length ? (
+            <p className="m-0 px-5 md:px-0 text-[13px] text-muted-foreground">更早：{older.map((m, i) => (
+              <span key={m.month}>{i ? "・" : ""}<Link href={`${orderBase}?month=${m.month}`} className="underline underline-offset-4">{monthName(m.month)}（{m.count} 件）</Link></span>
+            ))}</p>
+          ) : null}
         </Section>
+      ) : volume ? (
+        <InboxVolumeSection volume={volume} slug={slug} canOrders={false} />
       ) : null}
 
-      <StatStrip stats={[
-        { label: "已開通功能", value: rows.length - expiredCount },
-        { label: "30 天內到期", value: soonCount, tone: "warn", note: soonCount ? "記得續約" : "目前沒有" },
-        { label: "已到期", value: expiredCount, tone: "danger", note: expiredCount ? "請聯絡我們續約" : "目前沒有" },
-      ]} />
+      {/* 業主 12/13：「已開通功能／30 天內到期／已到期」那排數字目前不需要，拿掉；每個功能卡片上仍看得到到期日 */}
 
       {!pnl ? (
         <Panel className="px-5 py-4 md:px-6 flex gap-3">
