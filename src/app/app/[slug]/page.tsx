@@ -6,6 +6,8 @@ import { PageHeader, Panel, Section, Status, StatStrip, formatDate, todayTaipei 
 import { NavIcon } from "@/components/shell";
 import { cn } from "@/lib/cn";
 import { createClient } from "@/lib/supabase/server";
+import { InboxVolumeSection } from "@/components/inbox-volume";
+import { loadInboxVolume } from "@/lib/inbox/volume";
 import { MonthlyNumbers, type Pnl } from "./order/monthly-numbers";
 import { shiftMonth } from "@/lib/finance/month-detail";
 
@@ -18,8 +20,11 @@ function addDays(ymd: string, days: number) {
 
 export const metadata = { title: "今日總覽" };
 
-export default async function TenantHome({ params }: { params: Promise<{ slug: string }> }) {
-  const { slug } = await params;
+export default async function TenantHome({ params, searchParams }: {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ period?: string | string[] }>;
+}) {
+  const [{ slug }, { period }] = await Promise.all([params, searchParams]);
   const ctx = await getTenantContext(slug);
   if (!ctx) notFound();
   const today = todayTaipei();
@@ -36,23 +41,18 @@ export default async function TenantHome({ params }: { params: Promise<{ slug: s
   const month = today.slice(0, 7);
   const prevMonth = shiftMonth(month, -1);
   const canMoney = ctx.activeModules.has("order") && ctx.permissions.has("module.order") && ctx.permissions.has("revenue.manage");
-  const pnl = canMoney ? ((await (await createClient()).rpc("monthly_pnl", { p_tenant: ctx.tenant.id, p_month: `${month}-01` })).data as Pnl[] | null)?.[0] ?? null : null;
-
-  // 待處理（業主 12/13：從總覽點待處理 → 直接看到那些項目，處理完一鍵回來）
   const db = await createClient();
   const canOrders = ctx.activeModules.has("order") && ctx.permissions.has("module.order");
-  const canCrm = ctx.activeModules.has("crm") && ctx.permissions.has("module.crm");
-  const [unpaidRes, followRes, waitingRes] = await Promise.all([
-    canOrders ? db.from("orders").select("id", { count: "exact", head: true }).eq("tenant_id", ctx.tenant.id).in("status", ["pending", "partial"]).is("delivered_at", null) : null,
-    canCrm ? db.from("follow_up_tasks").select("id", { count: "exact", head: true }).eq("tenant_id", ctx.tenant.id).eq("status", "open").lte("due_on", today) : null,
-    // IG／FB 私訊：最後一則是客人傳的、還在進行中 → 客人在等回覆（業主 12/13：今日總覽提醒要回誰）
-    canCrm ? db.from("inbox_threads").select("id", { count: "exact", head: true }).eq("tenant_id", ctx.tenant.id).eq("last_direction", "in").in("stage", ["open", "later"]) : null,
+  const [pnlResult, volume] = await Promise.all([
+    canMoney ? db.rpc("monthly_pnl", { p_tenant: ctx.tenant.id, p_month: `${month}-01` }) : null,
+    loadInboxVolume(db, ctx, period),
   ]);
-  const todos = [
-    ...(unpaidRes ? [{ label: "待收款案件", value: `${unpaidRes.count ?? 0} 件`, note: unpaidRes.count ? "還沒收齊款" : "都收齊了", href: `/app/${slug}/order?todo=unpaid`, tone: unpaidRes.count ? ("warn" as const) : undefined }] : []),
-    ...(waitingRes ? [{ label: "私訊等回覆", value: `${waitingRes.count ?? 0} 位`, note: waitingRes.count ? "IG／FB 客人在等" : "都回了", href: `/app/${slug}/crm/inbox?f=waiting`, tone: waitingRes.count ? ("warn" as const) : undefined }] : []),
-    ...(followRes ? [{ label: "今天要追蹤", value: `${followRes.count ?? 0} 位`, note: followRes.count ? "含逾期" : "目前沒有", href: `/app/${slug}/crm?todo=followup`, tone: followRes.count ? ("warn" as const) : undefined }] : []),
-  ];
+  const pnl = (pnlResult?.data as Pnl[] | null)?.[0] ?? null;
+  // 只有案件權限、沒有客戶權限的使用者仍保留原本的待收款提醒。
+  const unpaid = !volume && canOrders
+    ? await db.from("orders").select("id", { count: "exact", head: true })
+      .eq("tenant_id", ctx.tenant.id).in("status", ["pending", "partial"]).is("delivered_at", null)
+    : null;
 
   return (
     <>
@@ -65,10 +65,15 @@ export default async function TenantHome({ params }: { params: Promise<{ slug: s
         </Section>
       ) : null}
 
-      {/* 業主 12/13：先看本月經營數字，待處理放在數字正下方、功能到期那排上方 */}
-      {todos.length ? (
+      {volume ? (
+        <InboxVolumeSection volume={volume} slug={slug} canOrders={canOrders} />
+      ) : unpaid ? (
         <Section title="待處理">
-          <StatStrip stats={todos} />
+          <StatStrip stats={[{
+            label: "待收款案件", value: unpaid.count === null ? "—" : `${unpaid.count} 件`,
+            note: unpaid.count === null ? "讀取失敗" : unpaid.count ? "還沒收齊款" : "都收齊了",
+            href: `/app/${slug}/order?todo=unpaid`, tone: unpaid.count ? "warn" : undefined,
+          }]} />
         </Section>
       ) : null}
 
