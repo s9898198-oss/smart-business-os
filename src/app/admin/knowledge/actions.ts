@@ -7,7 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { writeAudit } from "@/lib/audit";
 import type { FormResult } from "@/components/ui/action-form";
 import { knowledgeFile, importKnowledge, type KnowledgeResult } from "@/lib/legacy/knowledge";
-import { ORIGIN_LABEL, VERIFY_LABEL, parseTags } from "./labels";
+import { KIND_LABEL, ORIGIN_LABEL, VERIFY_LABEL, parseTags } from "./labels";
 import { knFiles, prepareFiles, verifyFiles, type KnVerify } from "@/lib/knowledge/files";
 
 /**
@@ -35,7 +35,29 @@ function fields(form: FormData) {
     origin: origin in ORIGIN_LABEL ? origin : "user_decision", verification: verification in VERIFY_LABEL ? verification : "unverified",
     owner_only: form.get("ownerOnly") === "on",
     company: str(form, "company", 80), category: str(form, "category", 40),
+    ...kindFields(form),
   };
+}
+
+/** 知識類型（D-052）：自有企業要有所屬事業、產業知識要有產業；其他欄位清空 */
+function kindFields(form: FormData) {
+  const k = str(form, "kind", 20);
+  const kind = k in KIND_LABEL ? k : "own_business";
+  return {
+    kind,
+    business_key: kind === "own_business" ? str(form, "business", 30) || null : null,
+    industry_key: kind === "industry" ? str(form, "industry", 40) || null : null,
+    ai_usable: form.get("aiUsable") === "on",
+  };
+}
+
+/** 檢查類型：機密不能共用；從自有企業改成共用（或新增就是共用）一定要業主勾選確認 */
+function checkKind(f: ReturnType<typeof fields>, form: FormData, wasOwn: boolean): string | null {
+  if (f.kind === "own_business" && !f.business_key) return "請選所屬事業";
+  if (f.kind === "industry" && !f.industry_key) return "產業知識請選產業";
+  if (f.kind !== "own_business" && f.owner_only) return "機密知識只能是自有企業，不能設成通用或產業";
+  if (f.kind !== "own_business" && wasOwn && form.get("shareOk") !== "on") return "要改成通用或產業知識，請勾選「我確認這條不含我們自己的機密」";
+  return null;
 }
 
 export async function addKnowledge(_: FormResult, form: FormData): Promise<FormResult> {
@@ -43,6 +65,8 @@ export async function addKnowledge(_: FormResult, form: FormData): Promise<FormR
   if (!r.ok) return { ok: false, message: r.message };
   const f = fields(form);
   if (!f.title || !f.content) return { ok: false, message: "標題和內容都要填" };
+  const bad = checkKind(f, form, true);
+  if (bad) return { ok: false, message: bad };
   const status = form.get("active") === "on" ? "active" : "draft";
   const supabase = await createClient();
   const { data, error } = await supabase.from("platform_knowledge_items").insert({ ...f, status, created_by: r.user.id, updated_by: r.user.id }).select("id").single();
@@ -59,16 +83,24 @@ export async function saveKnowledge(_: FormResult, form: FormData): Promise<Form
   const f = fields(form);
   if (!f.title || !f.content) return { ok: false, message: "標題和內容都要填" };
   const supabase = await createClient();
-  const { data: before } = await supabase.from("platform_knowledge_items").select("title, version").eq("id", id).maybeSingle();
+  const { data: before } = await supabase.from("platform_knowledge_items").select("title, version, kind, business_key, industry_key, ai_usable").eq("id", id).maybeSingle();
   if (!before) return { ok: false, message: "找不到這條知識" };
+  const bad = checkKind(f, form, before.kind === "own_business");
+  if (bad) return { ok: false, message: bad };
   const { data: v, error } = await supabase.rpc("update_platform_knowledge", {
     p_id: id, p_title: f.title, p_content: f.content, p_applies_when: f.applies_when, p_rationale: f.rationale, p_outcome: f.outcome,
     p_tags: f.tags, p_origin: f.origin, p_verification: f.verification, p_owner_only: f.owner_only, p_reason: str(form, "reason", 300),
     p_company: f.company, p_category: f.category,
+    p_kind: f.kind, p_business: f.business_key, p_industry: f.industry_key, p_ai_usable: f.ai_usable,
   });
   if (error) return { ok: false, message: "資料庫拒絕這次修改" };
+  const kindChanged = before.kind !== f.kind || before.business_key !== f.business_key || before.industry_key !== f.industry_key;
+  const aiChanged = before.ai_usable !== f.ai_usable;
   await writeAudit({ tenantId: null, actorId: r.user.id, actorEmail: r.user.email, action: "knowledge.edit", targetType: "knowledge", targetId: id,
-    summary: `企業知識庫修改「${f.title}」${v !== before.version ? `（第 ${before.version} 版 → 第 ${v} 版）` : "（內容沒變）"}` });
+    summary: `企業知識庫修改「${f.title}」${v !== before.version ? `（第 ${before.version} 版 → 第 ${v} 版）` : "（內容沒變）"}`
+      + (kindChanged ? `，類型 ${KIND_LABEL[before.kind]} → ${KIND_LABEL[f.kind]}` : "") + (aiChanged ? `，AI ${f.ai_usable ? "可以使用" : "不可使用"}` : ""),
+    before: kindChanged || aiChanged ? { kind: before.kind, business_key: before.business_key, industry_key: before.industry_key, ai_usable: before.ai_usable } : undefined,
+    after: kindChanged || aiChanged ? { kind: f.kind, business_key: f.business_key, industry_key: f.industry_key, ai_usable: f.ai_usable } : undefined });
   revalidatePath(BASE, "layout");
   return { ok: true, message: v !== before.version ? `已儲存，舊內容留成第 ${before.version} 版` : "內容沒有變" };
 }

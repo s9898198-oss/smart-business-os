@@ -10,6 +10,7 @@ import { ActionForm } from "@/components/ui/action-form";
 import { removeKnowledgeFile, setKnowledgeStatus } from "../actions";
 import { KnowledgeFiles } from "../knowledge-files";
 import { KnowledgeForm } from "../knowledge-form";
+import { loadKindOptions } from "@/lib/knowledge/kinds";
 import { ORIGIN_LABEL, STATUS_LABEL, VERIFY_LABEL } from "../labels";
 
 type Source = { type?: string; ref?: string; date?: string; excerpt?: string };
@@ -24,7 +25,7 @@ export default async function KnowledgeItemPage({ params }: { params: Promise<{ 
   const { data: isOwner } = await supabase.rpc("is_platform_owner");
   const manage = isOwner === true;
   const { data: k } = await supabase.from("platform_knowledge_items")
-    .select("id, code, title, content, applies_when, rationale, outcome, origin, status, verification, owner_only, tags, sources, confidence, version, legacy_ref, approved_at, created_at, updated_at, company, category")
+    .select("id, code, title, content, applies_when, rationale, outcome, origin, status, verification, owner_only, tags, sources, confidence, version, legacy_ref, approved_at, created_at, updated_at, company, category, kind, business_key, industry_key, ai_usable")
     .eq("id", id).maybeSingle();
   if (!k) notFound();
   const { data: versions } = manage
@@ -111,7 +112,7 @@ export default async function KnowledgeItemPage({ params }: { params: Promise<{ 
             <Panel className="px-5 md:px-6 py-4">
               <details>
                 <summary className="cursor-pointer font-semibold text-[14px]">修改這條知識（舊內容會自動留一版）</summary>
-                <div className="mt-4"><KnowledgeForm k={{ ...k, tags: k.tags as string[] }} companies={[k.company].filter(Boolean)} /></div>
+                <div className="mt-4"><KnowledgeForm k={{ ...k, tags: k.tags as string[] }} companies={[k.company].filter(Boolean)} kinds={await loadKindOptions()} /></div>
               </details>
             </Panel>
           </Section>
