@@ -1,5 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { authorizeTenantAction, type TenantContext } from "@/lib/tenant";
 import { createClient } from "@/lib/supabase/server";
 import { writeAudit } from "@/lib/audit";
@@ -20,7 +21,8 @@ async function auth(form: FormData, action: string) {
 }
 const audit = (ctx: TenantContext, action: string, summary: string, targetId?: string, before?: unknown, after?: unknown) =>
   writeAudit({ tenantId: ctx.tenant.id, actorId: ctx.user.id, actorEmail: ctx.user.email, action, targetType: targetId ? "company_expense" : undefined, targetId, summary, before, after });
-const done = (slug: string, message: string): FormResult => { revalidatePath(`/app/${slug}/order`, "layout"); return { ok: true, message }; };
+// 今日總覽也有本月公司成本／利潤（業主 12/13），一起更新
+const done = (slug: string, message: string): FormResult => { revalidatePath(`/app/${slug}/order`, "layout"); revalidatePath(`/app/${slug}`); return { ok: true, message }; };
 const dbMsg = (e: { message?: string; code?: string } | null, fb: string) => !e ? fb : e.code === "42501" ? "沒有權限（資料庫拒絕）" : e.message && /[一-鿿]/.test(e.message) ? e.message : fb;
 
 export async function addExpense(_: FormResult, form: FormData): Promise<FormResult> {
@@ -41,7 +43,10 @@ export async function addExpense(_: FormResult, form: FormData): Promise<FormRes
   });
   if (error) return { ok: false, message: dbMsg(error, "資料庫拒絕這次新增") };
   await audit(r.ctx, "expense.add", `新增支出 ${str(form, "vendor") || kind} ${formatMoney(amount)}（${paidOn}${status === "expected" ? "，預計扣款" : ""}）`, data as string);
-  return done(slug, "已記錄");
+  done(slug, "已記錄");
+  // 從今日總覽「＋新增支出」來的：記錄後回總覽，看當月更新後的數字
+  if (str(form, "back") === "home") redirect(`/app/${slug}?expense=${paidOn.slice(0, 7)}${status === "expected" ? "&expected=1" : ""}`);
+  return { ok: true, message: "已記錄" };
 }
 
 /** 作廢、標成已付、改歸屬 */

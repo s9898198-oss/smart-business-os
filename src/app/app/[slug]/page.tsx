@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getTenantContext } from "@/lib/tenant";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, Plus } from "lucide-react";
 import { PageHeader, Panel, Section, Status, StatStrip, formatDate, todayTaipei } from "@/components/ui/misc";
 import { NavIcon } from "@/components/shell";
 import { cn } from "@/lib/cn";
@@ -16,9 +16,9 @@ export const metadata = { title: "今日總覽" };
 
 export default async function TenantHome({ params, searchParams }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ period?: string | string[] }>;
+  searchParams: Promise<{ period?: string | string[]; expense?: string; expected?: string }>;
 }) {
-  const [{ slug }, { period }] = await Promise.all([params, searchParams]);
+  const [{ slug }, { period, expense, expected }] = await Promise.all([params, searchParams]);
   const ctx = await getTenantContext(slug);
   if (!ctx) notFound();
   const today = todayTaipei();
@@ -45,13 +45,33 @@ export default async function TenantHome({ params, searchParams }: {
   const months = allMonths.slice(0, 6), older = allMonths.slice(6).filter((m) => m.count > 0);
   const monthName = (m: string) => (m.slice(0, 4) === month.slice(0, 4) ? `${Number(m.slice(5))} 月` : `${m.slice(0, 4)} 年 ${Number(m.slice(5))} 月`);
   const orderBase = `/app/${slug}/order`;
+  const addExpenseHref = `${orderBase}/expenses/new`;
+  const addExpenseClass = "items-center justify-center gap-1 rounded-full bg-foreground text-on-foreground font-semibold whitespace-nowrap hover:bg-primary-hover state-transition focus-ring";
+  // 從「＋新增支出」記錄完回來：告訴他記好了；記到別的月份（補記上個月）就說這筆不算在本月數字裡
+  const savedMonth = typeof expense === "string" && /^\d{4}-\d{2}$/.test(expense) ? expense : null;
+  const savedNote = !savedMonth ? null : expected ? "已記成預計扣款。預計扣款不算進當月費用，扣款後到公司費用按「已扣款」才會算進來。" : savedMonth === month ? "已記錄這筆支出，下面是更新後的本月數字。" : `已記錄，這筆記在 ${monthName(savedMonth)}，不算在本月數字裡。`;
 
   return (
     <>
       <div className="px-5 md:px-0"><PageHeader eyebrow={`${dateLabel}・${ctx.tenant.industryName}`} title="今日總覽" /></div>
 
       {pnl ? (
-        <Section title={`${Number(month.slice(5))} 月經營數字`} aside={<span className="flex gap-3"><Link href={`/app/${slug}/order/numbers`} className="underline underline-offset-4">看明細與算法</Link><Link href={`/app/${slug}/order/numbers?month=${prevMonth}`} className="underline underline-offset-4">上個月</Link></span>}>
+        <Section title={`${Number(month.slice(5))} 月經營數字`} aside={
+          <span className="flex items-center gap-3 whitespace-nowrap">
+            <Link href={`/app/${slug}/order/numbers`} className="underline underline-offset-4">看明細與算法</Link>
+            <Link href={`/app/${slug}/order/numbers?month=${prevMonth}`} className="underline underline-offset-4">上個月</Link>
+            <Link href={addExpenseHref} className={cn(addExpenseClass, "hidden md:inline-flex h-8 px-3 text-[13px]")}>
+              <Plus size={14} strokeWidth={2.5} aria-hidden="true" />新增支出
+            </Link>
+          </span>
+        }>
+          {/* 業主 12/13：記一筆廣告費不用再繞到公司費用往下滑，點這裡直接填表，記錄後回到這裡。手機上單獨一整行，好按也不會擠到標題 */}
+          <div className="px-5 md:hidden">
+            <Link href={addExpenseHref} className={cn(addExpenseClass, "flex w-full h-11 text-[15px]")}>
+              <Plus size={16} strokeWidth={2.5} aria-hidden="true" />新增支出
+            </Link>
+          </div>
+          {savedNote ? <p role="status" className="m-0 px-5 md:px-0 text-[13px] text-ok">{savedNote}</p> : null}
           {/* 業主 12/13：每一格都能點進去看細項、看怎麼算的 */}
           <MonthlyNumbers p={pnl} href={`/app/${slug}/order/numbers`} />
         </Section>
