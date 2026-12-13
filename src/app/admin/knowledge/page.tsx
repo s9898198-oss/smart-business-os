@@ -102,7 +102,7 @@ export default async function KnowledgePage({ searchParams }: { searchParams: Pr
           description="分三種：自有企業（我們自己的事業，不給其他商家的 AI）、通用商業、產業。只放在總平台，商家看不到原文；標「機密」的只有平台負責人看得到。" />
       </div>
       {notReady ? (
-        <div className="px-5 md:px-0"><Notice kind="warn">企業知識庫的資料庫還沒建好（{(ownerErr ?? listErr)?.code || "未知"}），所以這裡是空的。請到 Supabase 的 SQL Editor 執行 deploy 資料夾裡的「26_企業知識庫補齊與附件」，再重新整理這頁。</Notice></div>
+        <div className="px-5 md:px-0"><Notice kind="warn">企業知識庫的資料庫還沒建好（{(ownerErr ?? listErr)?.code || "未知"}），所以這裡是空的。請到 Supabase 的 SQL Editor 依序執行 deploy 資料夾裡的「26_企業知識庫補齊與附件」「30_知識庫類型」（已經跑過的可以跳過），再重新整理這頁。</Notice></div>
       ) : !manage ? (
         <div className="px-5 md:px-0"><Notice kind="info">你目前的平台角色不是「平台負責人」，所以只看得到生效中、不是機密的知識，也不能新增、匯入或放檔案。</Notice></div>
       ) : null}
