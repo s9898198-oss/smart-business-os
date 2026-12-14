@@ -18,7 +18,7 @@ create extension if not exists btree_gist with schema extensions;
 insert into public.industry_templates (key, name, sort_order, config) values
   ('beauty', '美業（美甲・美睫・美髮・美容）', 15,
    '{"resource_label":"服務人員","customer_label":"顧客","service_label":"服務項目","home":"beauty","mobile_tabs":["home","booking","new","crm","more"]}')
-on conflict (key) do update set config = excluded.config;
+on conflict (key) do nothing;   -- 已經有就不覆蓋（之後的模板版本由多產業底層管理，重跑這個檔案不會改回舊設定）
 
 -- ---------------------------------------------------------------------
 -- 2. 功能目錄：沿用既有 booking（第一階段空殼），改名並改成「測試中」才能開給測試商家；
@@ -31,7 +31,8 @@ update public.modules
 
 insert into public.modules (key, name, description, depends_on, sort_order, group_key, dev_status, stage_label) values
   ('booking_page', '線上預約頁', '顧客從社群、官網自己預約；可追蹤預約來源', '{booking}', 12, 't_booking', 'beta', '美業 B2')
-on conflict (key) do nothing;
+on conflict (key) do update set dev_status = 'beta', stage_label = '美業 B2'
+  where public.modules.stage_label = '已還原';   -- 用還原檔撤下後要重新部署時，自動恢復成測試中
 
 insert into public.permissions (key, name, description) values
   ('module.booking_page', '使用線上預約頁', ''),
