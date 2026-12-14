@@ -47,16 +47,39 @@ describe("產業設定檔與版本", () => {
     expect(v("interior_design", 2).customer_label).toBe("屋主");
   });
 
-  it("設定檔寫錯會被擋下並說明原因（打錯項目名稱、不存在的功能、重複、稱呼太長）", async () => {
-    const bad = async (config: object) => (await admin.from("industry_templates").update({ config }).eq("key", "other")).error;
-    expect((await bad({ custmer_label: "客戶" }))?.message).toContain("不認得的設定項目：custmer_label");
-    expect((await bad({ modules: { required: ["nope"] } }))?.message).toContain("不存在的功能");
-    expect((await bad({ modules: { required: ["crm"], optional: ["crm"] } }))?.message).toContain("重複");
-    expect((await bad({ customer_label: "這是一個超過十個字的顧客稱呼" }))?.message).toContain("1～10 個字");
-    expect((await bad({ subcategories: [{ key: "A B", name: "x" }] }))?.message).toContain("細分類格式錯誤");
-    expect((await bad({ scales: ["big"] }))?.message).toContain("scales");
+  it("設定檔寫錯會被擋下，每一種錯都回中文說明（錯誤代碼 22023），擋下的不會變成新版", async () => {
+    const bad = async (config: unknown) => (await admin.from("industry_templates").update({ config }).eq("key", "other")).error;
+    const cases: [unknown, string][] = [
+      [{ custmer_label: "客戶" }, "不認得的設定項目：custmer_label"],
+      [{ customer_label: "這是一個超過十個字的顧客稱呼" }, "customer_label 要是 1～10 個字的文字"],
+      [{ modules: { required: ["nope"] } }, 'modules.required 有不存在的功能："nope"'],
+      [{ modules: { required: "crm" } }, "modules.required 要是清單"],
+      [{ modules: { required: ["crm"], optional: ["crm"] } }, "功能 crm 重複列在必要／建議／可選"],
+      [{ subcategories: [{ key: "A B", name: "x" }] }, "細分類格式錯誤："],
+      [{ subcategories: [{ key: "a", name: "甲" }, { key: "a", name: "乙" }] }, "細分類代號重複：a"],
+      // 下面五種是固定文字的提示：之前會變成資料庫原生錯誤 22P02（malformed array literal），看不到中文說明
+      [{ home: "restaurant" }, 'home 目前只能是 "beauty"'],
+      [{ mobile_tabs: ["only_one"] }, "mobile_tabs 要是 2～5 個分頁代號"],
+      [{ subcategories: "nail" }, "subcategories 要是最多 30 項的清單"],
+      [{ scales: ["big"] }, "scales 只能從 solo、individual、team 挑，不可重複"],
+      [{ modules: { must: ["crm"] } }, "modules 只能有 required、recommended、optional 三組"],
+    ];
+    for (const [config, msg] of cases) {
+      const e = await bad(config);
+      expect(e?.code, msg).toBe("22023");
+      expect(e?.message, msg).toContain(`產業設定檔格式錯誤：${msg}`);
+    }
+    const two = await bad({ home: "x", scales: ["big"] }); // 一次錯兩項：兩項都列出
+    expect(two?.message).toBe('產業設定檔格式錯誤：home 目前只能是 "beauty"；scales 只能從 solo、individual、team 挑，不可重複');
+    expect((await bad([1]))?.message).toContain("設定檔必須是物件");
+    // 直接寫版本表也一樣檢查
+    const v = await admin.from("industry_template_versions").insert({ template_key: "other", version: 99, config: { scales: [] } });
+    expect(v.error?.code).toBe("22023");
+    expect(v.error?.message).toContain("scales 只能從");
     const { data } = await admin.from("industry_templates").select("version").eq("key", "other").single();
     expect(data!.version).toBe(2); // 擋下的不會變成新版
+    const { data: vs } = await admin.from("industry_template_versions").select("version").eq("template_key", "other");
+    expect(vs!.map((x) => x.version).sort()).toEqual([1, 2]);
   });
 
   it("改設定自動存成新的一版；舊版保留且不能修改；只改名稱不算新版", async () => {
@@ -169,6 +192,29 @@ describe("多門店結構", () => {
     mainB = data!.find((s) => s.tenant_id === tB)!.id;
     const { data: all } = await admin.rpc("main_store_id", { p_tenant: tB });
     expect(all).toBe(mainB);
+  });
+
+  it("查主店受商家隔離：自己商家查得到；別家商家、未登入查不到；平台管理員與系統可查", async () => {
+    expect((await ownerA.rpc("main_store_id", { p_tenant: tA })).data).toBe(mainA);
+    expect((await staffA.rpc("main_store_id", { p_tenant: tA })).data).toBe(mainA);
+    const cross = await ownerA.rpc("main_store_id", { p_tenant: tB });
+    expect(cross.error).toBeNull();
+    expect(cross.data).toBeNull();
+    expect((await ownerB.rpc("main_store_id", { p_tenant: tA })).data).toBeNull();
+    const a = await anon().rpc("main_store_id", { p_tenant: tA });
+    expect(a.error?.code).toBe("42501");
+    expect(a.data ?? null).toBeNull();
+    expect((await platform.rpc("main_store_id", { p_tenant: tB })).data).toBe(mainB);
+    expect((await admin.rpc("main_store_id", { p_tenant: tA })).data).toBe(mainA);
+  });
+
+  it("商家自己新增資料時也會自動記到主店（不是只有系統帳號）；填別家的門店會被擋", async () => {
+    await admin.from("tenant_entitlements").insert({ tenant_id: tA, module_key: "booking_page", expires_on: "2099-12-31" });
+    const r = await ownerA.from("booking_links").insert({ tenant_id: tA, label: "老闆自己建", channel: "direct" }).select("store_id").single();
+    expect(r.error).toBeNull();
+    expect(r.data!.store_id).toBe(mainA);
+    const x = await ownerA.from("booking_links").insert({ tenant_id: tA, label: "偷放別家", channel: "direct", store_id: mainB });
+    expect(x.error).toBeTruthy();
   });
 
   it("營運資料沒帶門店時自動記到主店（服務人員、班表、營業時間、來源連結）", async () => {

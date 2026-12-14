@@ -80,8 +80,9 @@ drop trigger if exists tenants_main_store on public.tenants;
 create trigger tenants_main_store after insert on public.tenants
   for each row execute function public.tenant_main_store();
 
+-- 查主店：用呼叫者自己的身分讀門店表，跟門店表一樣受商家隔離（只查得到自己商家的主店；平台管理員看全部）
 create or replace function public.main_store_id(p_tenant uuid)
-returns uuid language sql stable security definer set search_path = public as $$
+returns uuid language sql stable security invoker set search_path = public as $$
   select id from public.stores where tenant_id = p_tenant and is_main
 $$;
 
@@ -105,7 +106,7 @@ create table if not exists public.member_stores (
 comment on table public.member_stores is '成員可管的門店（store_scope = listed 時才有作用）。區域主管＝列多家';
 create index if not exists member_stores_store on public.member_stores(tenant_id, store_id);
 
--- 這個人能不能看／管這家店（平台管理員可看全部）
+-- 這個人能不能看／管這家店（平台管理員可看全部）。不是這家商家的成員一律回 false，不透露門店資訊
 create or replace function public.can_access_store(p_tenant uuid, p_store uuid)
 returns boolean language sql stable security definer set search_path = public as $$
   select public.is_platform_admin() or (
@@ -160,8 +161,8 @@ grant all on public.stores, public.member_stores to service_role;
 create or replace function public.fill_store_id()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
-  if new.store_id is null then
-    new.store_id := public.main_store_id(new.tenant_id);
+  if new.store_id is null then   -- 自動填主店：觸發器自己查，不經過 main_store_id
+    select s.id into new.store_id from public.stores s where s.tenant_id = new.tenant_id and s.is_main;
   end if;
   return new;
 end $$;

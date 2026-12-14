@@ -28,29 +28,29 @@ begin
     case k
     when 'customer_label', 'resource_label', 'service_label' then
       if jsonb_typeof(v) <> 'string' or char_length(trim(v #>> '{}')) not between 1 and 10 then
-        errs := errs || format('%s 要是 1～10 個字的文字', k);
+        errs := array_append(errs, format('%s 要是 1～10 個字的文字', k));
       end if;
     when 'home' then   -- 既有：首頁類型（目前只有美業）
-      if v <> '"beauty"'::jsonb then errs := errs || 'home 目前只能是 "beauty"'; end if;
+      if v <> '"beauty"'::jsonb then errs := array_append(errs, 'home 目前只能是 "beauty"'); end if;
     when 'mobile_tabs' then   -- 既有：手機底部分頁
       if jsonb_typeof(v) <> 'array' or jsonb_array_length(v) not between 2 and 5
          or exists (select 1 from jsonb_array_elements(v) x where jsonb_typeof(x) <> 'string' or (x #>> '{}') !~ '^[a-z][a-z0-9_.]{0,29}$') then
-        errs := errs || 'mobile_tabs 要是 2～5 個分頁代號';
+        errs := array_append(errs, 'mobile_tabs 要是 2～5 個分頁代號');
       end if;
     when 'subcategories' then
       if jsonb_typeof(v) <> 'array' or jsonb_array_length(v) > 30 then
-        errs := errs || 'subcategories 要是最多 30 項的清單';
+        errs := array_append(errs, 'subcategories 要是最多 30 項的清單');
       else
         for e in select * from jsonb_array_elements(v) loop
           if jsonb_typeof(e) <> 'object' or (e - array['key','name','note']) <> '{}'::jsonb
              or coalesce(e->>'key', '') !~ '^[a-z][a-z0-9_]{0,29}$'
              or char_length(trim(coalesce(e->>'name', ''))) not between 1 and 20
              or char_length(coalesce(e->>'note', '')) > 80 then
-            errs := errs || format('細分類格式錯誤：%s（要有 key 小寫英文代號、name 1～20 字）', e::text);
+            errs := array_append(errs, format('細分類格式錯誤：%s（要有 key 小寫英文代號、name 1～20 字）', e::text));
           elsif (e->>'key') = any(seen) then
-            errs := errs || format('細分類代號重複：%s', e->>'key');
+            errs := array_append(errs, format('細分類代號重複：%s', e->>'key'));
           else
-            seen := seen || (e->>'key');
+            seen := array_append(seen, (e->>'key'));
           end if;
         end loop;
       end if;
@@ -58,29 +58,29 @@ begin
       if jsonb_typeof(v) <> 'array' or jsonb_array_length(v) not between 1 and 3
          or exists (select 1 from jsonb_array_elements_text(v) x where x not in ('solo','individual','team'))
          or (select count(distinct x) from jsonb_array_elements_text(v) x) <> jsonb_array_length(v) then
-        errs := errs || 'scales 只能從 solo、individual、team 挑，不可重複';
+        errs := array_append(errs, 'scales 只能從 solo、individual、team 挑，不可重複');
       end if;
     when 'modules' then
       if jsonb_typeof(v) <> 'object' or (v - lists) <> '{}'::jsonb then
-        errs := errs || 'modules 只能有 required、recommended、optional 三組';
+        errs := array_append(errs, 'modules 只能有 required、recommended、optional 三組');
       else
         seen := '{}';
         foreach l in array lists loop
           continue when not v ? l;
-          if jsonb_typeof(v->l) <> 'array' then errs := errs || format('modules.%s 要是清單', l); continue; end if;
+          if jsonb_typeof(v->l) <> 'array' then errs := array_append(errs, format('modules.%s 要是清單', l)); continue; end if;
           for e in select * from jsonb_array_elements(v->l) loop
             if jsonb_typeof(e) <> 'string' or not exists (select 1 from public.modules m where m.key = e #>> '{}') then
-              errs := errs || format('modules.%s 有不存在的功能：%s', l, e::text);
+              errs := array_append(errs, format('modules.%s 有不存在的功能：%s', l, e::text));
             elsif (e #>> '{}') = any(seen) then
-              errs := errs || format('功能 %s 重複列在必要／建議／可選', e #>> '{}');
+              errs := array_append(errs, format('功能 %s 重複列在必要／建議／可選', e #>> '{}'));
             else
-              seen := seen || (e #>> '{}');
+              seen := array_append(seen, (e #>> '{}'));
             end if;
           end loop;
         end loop;
       end if;
     else
-      errs := errs || format('不認得的設定項目：%s', k);
+      errs := array_append(errs, format('不認得的設定項目：%s', k));
     end case;
   end loop;
   return errs;
@@ -181,7 +181,7 @@ create trigger industry_templates_version_first after insert on public.industry_
 -- 兩版差異（升級前預覽）：列出有變動的設定項目
 create or replace function public.industry_template_diff(p_key text, p_from int, p_to int)
 returns table (item text, before jsonb, after jsonb)
-language sql stable security definer set search_path = public as $$
+language sql stable security invoker set search_path = public as $$
   with a as (select config from public.industry_template_versions where template_key = p_key and version = p_from),
        b as (select config from public.industry_template_versions where template_key = p_key and version = p_to)
   select coalesce(x.key, y.key), x.value, y.value
