@@ -82,13 +82,20 @@ for (let i = 2; i < 12 && !DAY; i++) { const t = await slotTimes(page, plus(i));
 if (!DAY) throw new Error("找不到有空檔的日子，請先跑 beauty-seed.mjs");
 console.log(`預約連結 ${LINK}，測試日 ${DAY}`);
 
+// 每次用不同電話（同一支電話一天線上預約太多次會被擋，這是正常的防濫用）
+const phone = () => `09${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}`;
 async function book(name, phone) {
   const before = await slotTimes(page, DAY);
   const t = before[0];
   await page.locator(`a[href*="t=${encodeURIComponent(t)}"]`).first().click(); await ready(page);
   await page.fill('input[name="name"]', name); await page.fill('input[name="phone"]', phone);
   await page.click('button:has-text("確認送出預約")');
-  await page.waitForURL(/\/b\/m\/[0-9a-f]{48}\?new=1/, { timeout: 15000 }); await ready(page);
+  await page.waitForURL(/\/b\/m\/[0-9a-f]{48}\?new=1/, { timeout: 15000 }).catch(async (e) => {
+    await fullShot(page, `${OUT}/error_book.png`);
+    console.log("送出預約後沒有跳到查詢頁：", page.url(), (await body(page)).slice(0, 600));
+    throw e;
+  });
+  await ready(page);
   const url = page.url();
   const code = (await body(page)).match(/我的預約・(\S+)/)?.[1] ?? "";
   return { t, url, token: url.split("/b/m/")[1].split("?")[0], code };
@@ -103,7 +110,7 @@ const events = (id) => sql(`select string_agg(kind, ',' order by id) from appoin
 // A. 建立後直接取消
 {
   const g = "A 建立後直接取消";
-  const b = await book("取消驗收A", "0911-000-101");
+  const b = await book("取消驗收A", phone());
   check(g, "送出後顯示預約已送出（這家店線上預約要店家確認）", /預約成功|已送出預約/.test(await body(page)));
   check(g, "這個時段從可約清單移除", !(await slotTimes(page, DAY)).includes(b.t));
   await page.goto(b.url); await ready(page);
@@ -125,7 +132,7 @@ const events = (id) => sql(`select string_agg(kind, ',' order by id) from appoin
 // B. 改期後取消（12/14 驗收看到「已改好時間」的情境：停在改期成功頁直接取消）
 {
   const g = "B 改期後取消";
-  const b = await book("取消驗收B", "0911-000-102");
+  const b = await book("取消驗收B", phone());
   await page.click('a:has-text("改期")'); await ready(page);
   await page.goto(`${b.url.split("?")[0]}?move=1&d=${DAY}`); await ready(page);
   const btns = page.locator("section form button");
