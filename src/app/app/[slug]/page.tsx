@@ -11,6 +11,8 @@ import { loadInboxVolume } from "@/lib/inbox/volume";
 import { MonthlyNumbers, type Pnl } from "./order/monthly-numbers";
 import { casesByMonth, shiftMonth } from "@/lib/finance/month-detail";
 import { formatMoney } from "@/lib/pricing";
+import { bookingRole, homeLabel, isBeautyMode } from "@/lib/booking";
+import { BeautyHome } from "./beauty-home";
 
 export const metadata = { title: "今日總覽" };
 
@@ -51,9 +53,19 @@ export default async function TenantHome({ params, searchParams }: {
   const savedMonth = typeof expense === "string" && /^\d{4}-\d{2}$/.test(expense) ? expense : null;
   const savedNote = !savedMonth ? null : expected ? "已記成預計扣款。預計扣款不算進當月費用，扣款後到公司費用按「已扣款」才會算進來。" : savedMonth === month ? "已記錄這筆支出，下面是更新後的本月數字。" : `已記錄，這筆記在 ${monthName(savedMonth)}，不算在本月數字裡。`;
 
+  // 美業商家（有開預約）：首頁換成角色預設畫面，其他產業完全不變
+  const beauty = isBeautyMode(ctx);
+  let solo = false;
+  if (beauty) {
+    const { count } = await db.from("staff_members").select("id", { count: "exact", head: true }).eq("tenant_id", ctx.tenant.id).eq("status", "active");
+    solo = (count ?? 0) <= 1;
+  }
+  const beautyRole = beauty ? bookingRole(ctx) : null;
+
   return (
     <>
-      <div className="px-5 md:px-0"><PageHeader eyebrow={`${dateLabel}・${ctx.tenant.industryName}`} title="今日總覽" /></div>
+      <div className="px-5 md:px-0"><PageHeader eyebrow={`${dateLabel}・${ctx.tenant.industryName}`} title={beautyRole ? homeLabel(beautyRole, solo) : "今日總覽"} /></div>
+      {beauty ? <BeautyHome ctx={ctx} slug={slug} solo={solo} /> : null}
 
       {pnl ? (
         <Section title={`${Number(month.slice(5))} 月經營數字`} aside={
@@ -96,7 +108,7 @@ export default async function TenantHome({ params, searchParams }: {
 
       {/* 業主 12/13：「已開通功能／30 天內到期／已到期」那排數字目前不需要，拿掉；每個功能卡片上仍看得到到期日 */}
 
-      {!pnl ? (
+      {!pnl && !beauty ? (
         <Panel className="px-5 py-4 md:px-6 flex gap-3">
           <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-muted-foreground" aria-hidden="true" />
           <div>

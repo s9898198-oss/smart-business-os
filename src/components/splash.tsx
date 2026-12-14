@@ -32,7 +32,7 @@ const TAIL_MS = OUT_AFTER_MS + 220; // 開始滾之後多久，整段結束
  * 從主畫面打開時，iPhone 在網頁載入期間已經顯示一模一樣的啟動圖，
  * 所以扣掉已經過的時間（performance.now()），讓「點開到字開始滾」固定約 0.9 秒，不會因為載入慢而拖長。
  */
-const decide = `(function(){try{var d=document.documentElement;if(sessionStorage.getItem('sbos-splash')||matchMedia('(prefers-reduced-motion: reduce)').matches)return;sessionStorage.setItem('sbos-splash','1');var app=navigator.standalone||matchMedia('(display-mode: standalone)').matches;var hold=app?Math.round(Math.max(${MIN_HOLD_MS},Math.min(${HOLD_MS},${LAUNCH_TO_ROLL_MS}-performance.now()))):${HOLD_MS};d.style.setProperty('--splash-hold',hold+'ms');d.setAttribute('data-splash','');var end=function(){d.removeAttribute('data-splash')};setTimeout(end,hold+${TAIL_MS});addEventListener('pointerdown',end,{once:true});}catch(e){}})();`;
+const decide = `(function(){try{var d=document.documentElement;if(location.pathname.indexOf('/b/')===0)return;if(sessionStorage.getItem('sbos-splash')||matchMedia('(prefers-reduced-motion: reduce)').matches)return;sessionStorage.setItem('sbos-splash','1');var app=navigator.standalone||matchMedia('(display-mode: standalone)').matches;var hold=app?Math.round(Math.max(${MIN_HOLD_MS},Math.min(${HOLD_MS},${LAUNCH_TO_ROLL_MS}-performance.now()))):${HOLD_MS};d.style.setProperty('--splash-hold',hold+'ms');d.setAttribute('data-splash','');var end=function(){d.removeAttribute('data-splash')};setTimeout(end,hold+${TAIL_MS});addEventListener('pointerdown',end,{once:true});}catch(e){}})();`;
 
 export function SplashScript() {
   return <script dangerouslySetInnerHTML={{ __html: decide }} />;

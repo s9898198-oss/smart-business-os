@@ -1,6 +1,7 @@
 import type { NavItem } from "@/components/shell";
 import type { TenantContext } from "@/lib/tenant";
 import { todayTaipei } from "@/components/ui/misc";
+import { bookingRole, canUseBookingPage, homeLabel, isBeautyMode } from "@/lib/booking";
 
 /** 只給我們自己用的功能（放在總平台），商家選單裡永遠不顯示，連「未開通」也不列 */
 const PLATFORM_ONLY = new Set(["knowledge"]);
@@ -15,7 +16,7 @@ const LOCKED_PITCH: Record<string, string> = {
 };
 
 /** 依「商家授權 × 角色權限」組出選單。伺服器端仍會再檢查一次，選單只是體驗。 */
-export function buildTenantNav(ctx: TenantContext) {
+export function buildTenantNav(ctx: TenantContext, opts: { solo?: boolean } = {}) {
   const base = `/app/${ctx.tenant.slug}`;
   const today = todayTaipei();
   const usable = ctx.modules.filter((m) => ctx.activeModules.has(m.key) && ctx.permissions.has(`module.${m.key}`));
@@ -39,7 +40,32 @@ export function buildTenantNav(ctx: TenantContext) {
       { href: `${base}/crm/inbox`, label: "粉專訊息", icon: "chat" },
     ],
   };
-  const moduleItems: NavItem[] = usable.map((m) => ({ href: `${base}/${m.key}`, label: m.name, icon: m.key, children: subMenus[m.key] }));
+  let moduleItems: NavItem[] = usable.map((m) => ({ href: `${base}/${m.key}`, label: m.name, icon: m.key, children: subMenus[m.key] }));
+
+  // 美業版面（產業模板 home=beauty 且能用預約）：首頁名稱跟著角色、預約排第一、客戶改叫顧客、手機中間是「新增」。
+  // 其他產業完全不走這段，選單維持原樣。
+  const beauty = isBeautyMode(ctx);
+  if (beauty) {
+    const role = bookingRole(ctx);
+    const setup = ctx.permissions.has("booking.setup");
+    home.label = homeLabel(role, !!opts.solo);
+    const bookingItem: NavItem = {
+      href: `${base}/booking`, label: role === "staff" ? "我的預約" : "預約總表", icon: "booking",
+      children: [
+        { href: `${base}/booking/new`, label: "新增預約", icon: "add" },
+        { href: `${base}/booking`, label: role === "staff" ? "我的預約" : "預約總表", icon: "booking" },
+        ...(setup ? [{ href: `${base}/booking/services`, label: "服務項目", icon: "catalog" }, { href: `${base}/booking/staff`, label: "人員與班表", icon: "staff" }] : []),
+        ...(setup && canUseBookingPage(ctx) ? [{ href: `${base}/booking/links`, label: "線上預約", icon: "chat" }] : []),
+      ],
+    };
+    const customerLabel = ctx.tenant.industryConfig.customer_label ?? "顧客";
+    moduleItems = [
+      bookingItem,
+      ...moduleItems.filter((m) => m.icon !== "booking" && m.icon !== "booking_page").map((m) => m.icon === "crm"
+        ? { ...m, label: customerLabel, children: [{ href: `${base}/crm`, label: `${customerLabel}名單`, icon: "crm" }, ...(m.children ?? []).filter((c) => c.href !== `${base}/crm`)] }
+        : m),
+    ];
+  }
   const expiredItems: NavItem[] = expired.map((m) => ({ href: `${base}/${m.key}`, label: m.name, icon: m.key, hint: "已到期" }));
   const manage: NavItem[] = [
     ...(ctx.permissions.has("staff.manage") ? [{ href: `${base}/staff`, label: "員工", icon: "staff" }] : []),
@@ -51,7 +77,16 @@ export function buildTenantNav(ctx: TenantContext) {
     { href: `/account?next=${encodeURIComponent(base)}`, label: "帳號安全", icon: "test" },
   ];
   const nav = [home, ...moduleItems, ...expiredItems];
-  const mobileTabs: NavItem[] = [home, ...[...moduleItems, ...expiredItems].slice(0, 3), { href: `${base}/more`, label: "更多", icon: "more" }];
-  const moreItems: NavItem[] = [...[...moduleItems, ...expiredItems].slice(3), ...manage, { href: "/select", label: "切換工作區", icon: "grid" }];
+  const more: NavItem = { href: `${base}/more`, label: "更多", icon: "more" };
+  let mobileTabs: NavItem[] = [home, ...[...moduleItems, ...expiredItems].slice(0, 3), more];
+  let moreItems: NavItem[] = [...[...moduleItems, ...expiredItems].slice(3), ...manage, { href: "/select", label: "切換工作區", icon: "grid" }];
+  if (beauty) {
+    // 美業手機：今日／預約／＋新增／顧客／更多（依交接文件四種角色畫面）
+    const [bookingItem, ...rest] = moduleItems;
+    const crm = rest.find((m) => m.icon === "crm");
+    const tabs = [home, { ...bookingItem, label: "預約", children: undefined }, { href: `${base}/booking/new`, label: "新增", icon: "add" }, ...(crm ? [{ ...crm, children: undefined }] : []), more];
+    mobileTabs = tabs;
+    moreItems = [...(bookingItem.children ?? []).filter((c) => !["新增預約", "預約總表", "我的預約"].includes(c.label)), ...rest.filter((m) => m !== crm), ...expiredItems, ...manage, { href: "/select", label: "切換工作區", icon: "grid" }];
+  }
   return { nav, manage, locked, mobileTabs, moreItems };
 }

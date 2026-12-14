@@ -242,7 +242,10 @@ export function Shell({
           const Icon = ICONS[item.icon] ?? LayoutGrid;
           // 不屬於前面幾個分頁的頁面（員工、商家設定…都是從「更多」進去的）→ 亮「更多」，手機上才知道自己在哪、按一下就回去
           const isMore = i === mobileTabs.length - 1 && item.icon === "more";
-          const active = isActive(pathname, item) || (isMore && !mobileTabs.slice(0, -1).some((t) => isActive(pathname, t)));
+          // 有更精確的分頁符合（例：「新增」/booking/new 比「預約」/booking 精確）就亮那一個
+          const active = (isActive(pathname, item) && !mobileTabs.some((t) => t !== item && t.href.length > item.href.length && isActive(pathname, t)))
+            || (isMore && !mobileTabs.slice(0, -1).some((t) => isActive(pathname, t)));
+          const isAdd = item.icon === "add";
           return (
             <Link
               key={item.href}
@@ -264,9 +267,9 @@ export function Shell({
               <motion.span
                 whileTap={{ scale: 0.82 }}
                 transition={{ type: "spring", stiffness: 700, damping: 20, mass: 0.6 }}
-                className="h-12 w-16 rounded-[12px] flex items-center justify-center active:bg-hover state-transition"
+                className={cn("flex items-center justify-center state-transition", isAdd ? "h-11 w-14 rounded-full bg-foreground text-on-foreground" : "h-12 w-16 rounded-[12px] active:bg-hover")}
               >
-                <Icon size={26} strokeWidth={active ? 2.4 : 1.9} aria-hidden="true" />
+                <Icon size={isAdd ? 24 : 26} strokeWidth={isAdd ? 2.4 : active ? 2.4 : 1.9} aria-hidden="true" />
               </motion.span>
             </Link>
           );
