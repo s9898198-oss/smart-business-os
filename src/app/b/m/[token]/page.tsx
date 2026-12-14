@@ -22,7 +22,7 @@ type Appt = {
  */
 export default async function ManageBooking({ params, searchParams }: {
   params: Promise<{ token: string }>;
-  searchParams: Promise<{ new?: string; moved?: string; move?: string; d?: string }>;
+  searchParams: Promise<{ new?: string; moved?: string; cancelled?: string; move?: string; d?: string }>;
 }) {
   const [{ token }, sp] = await Promise.all([params, searchParams]);
   const db = await createClient();
@@ -48,6 +48,7 @@ export default async function ManageBooking({ params, searchParams }: {
   }
   const mins = Math.round((new Date(a.ends_at).getTime() - new Date(a.starts_at).getTime()) / 60000);
   const cancelled = a.status === "cancelled";
+  const live = a.status === "pending" || a.status === "booked";
   const card = "rounded-[16px] border border-border bg-surface";
   const days = Array.from({ length: 14 }, (_, i) => addDays(today, i));
 
@@ -57,8 +58,15 @@ export default async function ManageBooking({ params, searchParams }: {
         <span className="text-[12px] text-muted-foreground">我的預約・{a.code}</span>
         <h1 className="m-0 text-[24px] font-semibold tracking-[-0.02em]">{a.tenant_name}</h1>
       </header>
-      {sp.new ? <Notice kind="ok">{a.status === "pending" ? "已送出預約，店家確認後才算成立。" : "預約成功！"}請把這一頁加入書籤，之後可以在這裡查詢、改期或取消。</Notice> : null}
-      {sp.moved ? <Notice kind="ok">已改好時間，原本的時段已釋出。</Notice> : null}
+      {/* 提示以「目前狀態」為準：已取消就只顯示取消結果，不再出現預約成功或改期成功（網址上留著舊參數、重新整理也一樣） */}
+      {cancelled ? (
+        sp.cancelled ? <Notice kind="ok">已取消預約，原本的時段已釋出。</Notice> : <Notice kind="info">這筆預約已取消。</Notice>
+      ) : live ? (
+        <>
+          {sp.new && !sp.moved ? <Notice kind="ok">{a.status === "pending" ? "已送出預約，店家確認後才算成立。" : "預約成功！"}請把這一頁加入書籤，之後可以在這裡查詢、改期或取消。</Notice> : null}
+          {sp.moved ? <Notice kind="ok">已改好時間，原本的時段已釋出。</Notice> : null}
+        </>
+      ) : null}
 
       <div className={cn(card, "px-4 py-4 flex flex-col gap-2 text-[14px]", cancelled && "opacity-70")}>
         <div className="flex items-center justify-between gap-3">

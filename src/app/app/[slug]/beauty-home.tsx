@@ -140,34 +140,14 @@ export async function BeautyHome({ ctx, slug, solo }: { ctx: TenantContext; slug
     ]} />
   );
 
-  if (solo) {
-    return (
-      <>
-        {quick}
-        {nextCard}
-        {todo}
-        {todayList}
-        {shareLink ? (
-          <Section title="預約連結" aside="回私訊時貼給顧客">
-            <Panel className="px-5 py-4 md:px-6 flex flex-wrap items-center gap-2">
-              <code className="text-[12px] bg-muted rounded-[8px] px-2 py-1.5 break-all">{shareLink}</code>
-              <CopyButton text={shareLink} label="複製預約連結" />
-            </Panel>
-          </Section>
-        ) : canUseBookingPage(ctx) ? <p className="m-0 px-5 md:px-0 text-[13px] text-muted-foreground">開放線上預約後，這裡會出現可以貼給顧客的預約連結。<Link href={`${base}/links`} className="underline underline-offset-4">去設定</Link></p> : null}
-      </>
-    );
-  }
-
-  if (role === "manager") return (<>{quick}{todo}{stats}{todayList}</>);
-
-  // 老闆：本月預約來源（取消、新客）。到店、實收要等 B3 報到與收款完成才有真實資料，這裡不放假數字。
+  // 本月預約來源（取消、新客）：只給老闆（多人店的經營總覽、一人店的今天的工作）；員工、店長不算經營數字。
+  // 到店、實收要等 B3 報到與收款完成才有真實資料，這裡不放假數字。
   const monthStart = taipeiAt(today.slice(0, 8) + "01", "00:00");
   const nextMonth = taipeiAt(addDays(today.slice(0, 8) + "28", 4).slice(0, 8) + "01", "00:00");
   const [{ data: monthRows }, { data: linkRows }] = await Promise.all([
-    db.from("appointments").select("status, source_channel, source_link_id, customer_match, created_by_type")
-      .eq("tenant_id", ctx.tenant.id).gte("created_at", monthStart).lt("created_at", nextMonth).limit(5000),
-    canUseBookingPage(ctx) ? db.from("booking_links").select("id, label").eq("tenant_id", ctx.tenant.id) : Promise.resolve({ data: [] as { id: string; label: string }[] }),
+    role === "owner" ? db.from("appointments").select("status, source_channel, source_link_id, customer_match, created_by_type")
+      .eq("tenant_id", ctx.tenant.id).gte("created_at", monthStart).lt("created_at", nextMonth).limit(5000) : Promise.resolve({ data: [] }),
+    role === "owner" && canUseBookingPage(ctx) ? db.from("booking_links").select("id, label").eq("tenant_id", ctx.tenant.id) : Promise.resolve({ data: [] as { id: string; label: string }[] }),
   ]);
   const linkLabel = new Map((linkRows ?? []).map((l) => [l.id, l.label]));
   type Row = { status: string; source_channel: string; source_link_id: string | null; customer_match: string; created_by_type: string };
@@ -181,6 +161,47 @@ export async function BeautyHome({ ctx, slug, solo }: { ctx: TenantContext; slug
   }
   const rows = [...groups.values()].sort((a, b) => b.n - a.n);
   const totalNew = rows.reduce((n, g) => n + g.newC, 0), totalN = rows.reduce((n, g) => n + g.n, 0), onlineN = rows.filter((g) => g.online).reduce((n, g) => n + g.n, 0);
+
+  if (solo) {
+    return (
+      <>
+        {quick}
+        {nextCard}
+        {todo}
+        {todayList}
+        {role === "owner" ? (
+          <Section title="本月預約從哪裡來" aside={canUseBookingPage(ctx) ? <Link href={`${base}/links`} className="underline underline-offset-4">看各連結明細</Link> : "依預約建立日"}>
+            <Panel>
+              {rows.length ? (
+                <ul className="m-0 p-0 list-none">
+                  <li className="flex items-baseline justify-between gap-3 px-5 md:px-6 py-3 text-[13px] text-muted-foreground">
+                    <span>本月 {totalN} 筆預約・新客 {totalNew} 位</span><span>線上 {onlineN}・店內 {totalN - onlineN}</span>
+                  </li>
+                  {rows.slice(0, 4).map((g) => (
+                    <li key={g.label} className="flex items-baseline justify-between gap-3 px-5 md:px-6 py-2.5 border-t border-border text-[14px]">
+                      <span className="min-w-0 truncate">{g.label}</span>
+                      <span className="shrink-0 tabular-nums">{g.n} 筆{g.newC ? <span className="text-muted-foreground">・新客 {g.newC}</span> : null}{g.cancelled ? <span className="text-muted-foreground">・取消 {g.cancelled}</span> : null}</span>
+                    </li>
+                  ))}
+                  {rows.length > 4 ? <li className="px-5 md:px-6 py-2.5 border-t border-border text-[13px] text-muted-foreground">另外 {rows.length - 4} 個來源共 {rows.slice(4).reduce((n, g) => n + g.n, 0)} 筆</li> : null}
+                </ul>
+              ) : <EmptyState title="這個月還沒有預約" body="每條預約連結會自動記下來源，有預約後這裡會依來源統計。" />}
+            </Panel>
+          </Section>
+        ) : null}
+        {shareLink ? (
+          <Section title="預約連結" aside="回私訊時貼給顧客">
+            <Panel className="px-5 py-4 md:px-6 flex flex-wrap items-center gap-2">
+              <code className="text-[12px] bg-muted rounded-[8px] px-2 py-1.5 break-all">{shareLink}</code>
+              <CopyButton text={shareLink} label="複製預約連結" />
+            </Panel>
+          </Section>
+        ) : canUseBookingPage(ctx) ? <p className="m-0 px-5 md:px-0 text-[13px] text-muted-foreground">開放線上預約後，這裡會出現可以貼給顧客的預約連結。<Link href={`${base}/links`} className="underline underline-offset-4">去設定</Link></p> : null}
+      </>
+    );
+  }
+
+  if (role === "manager") return (<>{quick}{todo}{stats}{todayList}</>);
 
   return (
     <>

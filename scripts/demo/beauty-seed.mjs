@@ -10,7 +10,7 @@ const anonKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 const PW = "Demo-password-123";
 const tz = (day, hm) => new Date(`${day}T${hm}:00+08:00`).toISOString();
 const ymd = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(d);
-const TODAY = ymd(new Date());
+const TODAY = process.env.SEED_DAY ?? ymd(new Date());   // 晚上跑種子資料時可指定明天（線上預約不收已過去的時間）
 const addDays = (day, n) => { const d = new Date(day + "T12:00:00+08:00"); d.setUTCDate(d.getUTCDate() + n); return ymd(d); };
 const must = (r, what) => { if (r.error) throw new Error(`${what}: ${r.error.message}`); return r.data; };
 
