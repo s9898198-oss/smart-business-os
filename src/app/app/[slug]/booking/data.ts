@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import type { TenantContext } from "@/lib/tenant";
 import { ACTIVE_STATUSES, addDays, minuteOfDay, one, taipeiAt, timeToMin, weekdayOf } from "@/lib/booking";
@@ -17,7 +18,26 @@ export type DayData = {
   offs: Map<string, { start: number; end: number; note: string }[]>;
   hours: [number, number] | null;
   canMoney: boolean;
+  /** 跟這個帳號綁定的服務人員（老闆、店長也可能自己接客；「切換成我的工作」用） */
+  mine: string[];
 };
+
+/**
+ * 一人工作室＝只有一位在職服務人員（老闆首頁叫「今天的工作」）。
+ * 選單與首頁在同一次載入都要用，同一個請求只查一次。
+ */
+export const isSoloShop = cache(async (tenantId: string) => {
+  const db = await createClient();
+  const { count } = await db.from("staff_members").select("id", { count: "exact", head: true }).eq("tenant_id", tenantId).eq("status", "active");
+  return (count ?? 0) <= 1;
+});
+
+/** 這個帳號在這家商家綁定的服務人員 id（資料庫函式 my_staff_ids） */
+export const myStaffIds = cache(async (tenantId: string) => {
+  const db = await createClient();
+  const { data } = await db.rpc("my_staff_ids", { p_tenant: tenantId });
+  return (data as string[] | null) ?? [];
+});
 
 const APPT_COLS = "id, code, staff_id, customer_id, starts_at, ends_at, block_end, status, note, source_channel, source_link_id, created_by_type, customer_match, customers(name, phone), appointment_items(name, duration_min, is_addon, sort_order)";
 
@@ -46,15 +66,15 @@ export async function loadDay(ctx: TenantContext, day: string, opts: { includeCa
   const all = ctx.permissions.has("booking.all");
   let apptQ = db.from("appointments").select(APPT_COLS).eq("tenant_id", t).gte("starts_at", from).lt("starts_at", to).order("starts_at");
   if (!opts.includeCancelled) apptQ = apptQ.in("status", [...ACTIVE_STATUSES, "done", "no_show"]);
-  const [{ data: staffRows }, { data: shifts }, { data: offs }, { data: hours }, { data: appts }, { data: mine }] = await Promise.all([
+  const [{ data: staffRows }, { data: shifts }, { data: offs }, { data: hours }, { data: appts }, mine] = await Promise.all([
     db.from("staff_members").select("id, display_name, title, user_id, accepts_online, sort_order, status").eq("tenant_id", t).eq("status", "active").order("sort_order").order("display_name"),
     db.from("staff_shifts").select("staff_id, start_time, end_time").eq("tenant_id", t).eq("weekday", dow),
     db.from("staff_time_off").select("staff_id, kind, starts_at, ends_at, note").eq("tenant_id", t).lt("starts_at", to).gt("ends_at", from),
     db.from("business_hours").select("open_time, close_time").eq("tenant_id", t).eq("weekday", dow),
     apptQ,
-    db.rpc("my_staff_ids", { p_tenant: t }),
+    myStaffIds(t),
   ]);
-  const myIds = new Set((mine as string[] | null) ?? []);
+  const myIds = new Set(mine);
   const staff = ((staffRows ?? []) as Staff[]).filter((s) => all || myIds.has(s.id));
   const clamp = (iso: string, end: boolean) => (iso <= from ? 0 : iso >= to ? (end ? 1440 : 0) : minuteOfDay(iso));
   const windows = new Map<string, [number, number][]>();
@@ -77,6 +97,7 @@ export async function loadDay(ctx: TenantContext, day: string, opts: { includeCa
     day, staff, appts: mapAppts(appts, money), windows, offs: offMap,
     hours: bh.length ? [Math.min(...bh.map((x) => x[0])), Math.max(...bh.map((x) => x[1]))] : null,
     canMoney: ctx.permissions.has("booking.money"),
+    mine: [...myIds],
   };
 }
 

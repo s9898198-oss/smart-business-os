@@ -4,24 +4,29 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { savePreference } from "../preferences";
 
 /**
- * 預約總表的個人偏好（人員分欄／當日清單）：記在這台裝置上，key 帶商家代號與登入者，
- * 換商家、換人登入都不會互相帶入。網址有指定時以網址為準。
+ * 預約總表的檢視切換（人員分欄／當日清單）。選擇記在帳號上（F2），換裝置也記得。
+ * 以前記在這台瀏覽器（localStorage）：帳號上還沒有記錄時，把舊的設定搬上去一次，之後就不再用。
  */
-export function ViewToggle({ prefKey, current, hrefs }: { prefKey: string; current: string | null; hrefs: { cols: string; list: string } }) {
+export function ViewToggle({ slug, legacyKey, current, saved, hrefs }: { slug: string; legacyKey: string; current: string | null; saved: string | null; hrefs: { cols: string; list: string } }) {
   const router = useRouter();
   const sp = useSearchParams();
   useEffect(() => {
-    if (sp.get("view")) return;
-    const saved = window.localStorage.getItem(prefKey);
-    if (saved === "list" && current !== "list") router.replace(hrefs.list, { scroll: false });
-  }, [prefKey, current, hrefs.list, router, sp]);
+    const legacy = window.localStorage.getItem(legacyKey);
+    if (!legacy) return;
+    window.localStorage.removeItem(legacyKey);
+    if (saved || (legacy !== "list" && legacy !== "cols")) return;
+    savePreference(slug, "booking_view", legacy).then(() => {
+      if (!sp.get("view") && legacy !== (current ?? "cols")) router.replace(hrefs[legacy as "cols" | "list"], { scroll: false });
+    });
+  }, [slug, legacyKey, saved, current, hrefs, router, sp]);
   const item = (v: "cols" | "list", label: string) => (
     <Link
       href={hrefs[v]}
       scroll={false}
-      onClick={() => window.localStorage.setItem(prefKey, v)}
+      onClick={() => { void savePreference(slug, "booking_view", v); }}
       aria-current={(current ?? "cols") === v ? "page" : undefined}
       className={cn("inline-flex items-center h-8 px-3 rounded-full text-[13px] font-medium state-transition",
         (current ?? "cols") === v ? "bg-foreground text-on-foreground" : "text-subtle-foreground hover:bg-hover")}

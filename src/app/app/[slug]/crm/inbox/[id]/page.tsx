@@ -8,6 +8,7 @@ import { ActionForm, L, Textarea } from "@/components/ui/action-form";
 import { cn } from "@/lib/cn";
 import { linkThreadCustomer, updateThread } from "../actions";
 import { PLATFORM_LABEL, STAGE_LABEL } from "../labels";
+import { customerWord } from "@/lib/industry/layout";
 
 const PAGE = 300;
 
@@ -15,6 +16,7 @@ export default async function InboxThreadPage({ params, searchParams }: { params
   const { slug, id } = await params;
   const sp = await searchParams;
   const gate = await moduleGate(slug, "crm");
+  const w = customerWord(gate.ctx); // 美業叫「顧客」，其他產業維持「客戶」（產業設定檔 apply_labels）
   const base = `/app/${slug}/crm/inbox`;
   if (!gate.ok) return (<><div className="px-5 md:px-0"><PageHeader eyebrow={gate.ctx.tenant.name} title="粉專訊息" /></div><Panel><EmptyState title={gate.title} body={gate.body} /></Panel></>);
   const { ctx } = gate;
@@ -94,18 +96,18 @@ export default async function InboxThreadPage({ params, searchParams }: { params
             </Panel>
           </Section>
 
-          <Section title="對應客戶">
+          <Section title={`對應${w}`}>
             <Panel className="px-5 py-4">
-              {c ? <p className="m-0 mb-3 text-[14px]">目前：<Link href={`/app/${slug}/crm/${th.customer_id}`} className="font-medium underline underline-offset-4">{c.name}</Link></p> : <p className="m-0 mb-3 text-[13px] text-muted-foreground">還沒對應。對應後，客戶頁會加上這個 {PLATFORM_LABEL[th.platform]} 帳號。</p>}
+              {c ? <p className="m-0 mb-3 text-[14px]">目前：<Link href={`/app/${slug}/crm/${th.customer_id}`} className="font-medium underline underline-offset-4">{c.name}</Link></p> : <p className="m-0 mb-3 text-[13px] text-muted-foreground">還沒對應。對應後，{w}頁會加上這個 {PLATFORM_LABEL[th.platform]} 帳號。</p>}
               <ActionForm action={linkThreadCustomer} hidden={{ slug, id }} submit={c ? "更改" : "對應"}>
-                <L label="客戶">
+                <L label={w}>
                   <Select name="customerId" defaultValue={th.customer_id ?? "__new"}>
-                    <option value="__new">＋ 新增一位客戶</option>
+                    <option value="__new">＋ 新增一位{w}</option>
                     {c ? <option value="">（取消對應）</option> : null}
                     {(customers ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}{x.company ? `・${x.company}` : ""}</option>)}
                   </Select>
                 </L>
-                {!c ? <L label="新客戶名稱" hint="選「新增一位客戶」時才會用到"><Input name="newName" defaultValue={th.contact_name} maxLength={80} /></L> : null}
+                {!c ? <L label={`新${w}名稱`} hint={`選「新增一位${w}」時才會用到`}><Input name="newName" defaultValue={th.contact_name} maxLength={80} /></L> : null}
               </ActionForm>
             </Panel>
           </Section>

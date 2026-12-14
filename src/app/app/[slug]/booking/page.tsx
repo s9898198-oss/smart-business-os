@@ -8,6 +8,7 @@ import { addDays, bookingRole, nowMs, freeGaps, hm, isDay, minuteOfDay, shortDay
 import { dayRange, loadAmounts, loadDay, mapAppts } from "./data";
 import { ApptDetail, ApptRow, DayGrid } from "./ui";
 import { SearchBox, ViewToggle } from "./client";
+import { getPreference } from "@/lib/preferences";
 
 export const metadata = { title: "預約" };
 
@@ -25,7 +26,10 @@ export default async function BookingPage({ params, searchParams }: {
   const db = await createClient();
   const today = todayTaipei();
   const day = isDay(sp.d) ? sp.d : today;
+  // 網址有指定就照網址；沒有就用帳號上記的偏好（F2：換裝置也記得，取代原本只存在這台瀏覽器的設定）
   const view = sp.view === "list" ? "list" : sp.view === "cols" ? "cols" : null;
+  const savedView = role !== "staff" ? await getPreference(ctx, "booking_view") : null;
+  const shown = view ?? savedView;
   const title = role === "staff" ? "我的預約" : "預約總表";
 
   // 第一次使用：老闆／店長打開時，自動把自己加成第一位服務人員（一人工作室不用先建員工）
@@ -91,7 +95,7 @@ export default async function BookingPage({ params, searchParams }: {
         </div>
         <div className="hidden md:flex items-center gap-3">
           <SearchBox action={base} defaultValue={q} hidden={day !== today ? { d: day } : {}} />
-          {role !== "staff" ? <ViewToggle prefKey={`bos:booking-view:${slug}:${ctx.user.id}`} current={view} hrefs={{ cols: qs({ view: "cols", a: sp.a }), list: qs({ view: "list", a: sp.a }) }} /> : null}
+          {role !== "staff" ? <ViewToggle slug={slug} legacyKey={`bos:booking-view:${slug}:${ctx.user.id}`} current={shown} saved={savedView} hrefs={{ cols: qs({ view: "cols", a: sp.a }), list: qs({ view: "list", a: sp.a }) }} /> : null}
         </div>
       </div>
     </div>
@@ -165,7 +169,7 @@ export default async function BookingPage({ params, searchParams }: {
       <div className="hidden md:flex gap-4 items-start">
         <Panel className="flex-1 min-w-0">
           {d.staff.length === 0 ? <EmptyState title="還沒有服務人員" body={setup ? "到「人員與班表」新增服務人員。" : "請老闆或店長把你加成服務人員。"} />
-            : view === "list" || role === "staff" && d.staff.length <= 1 && view !== "cols" ? (
+            : shown === "list" || role === "staff" && d.staff.length <= 1 && shown !== "cols" ? (
               d.appts.length ? <ul className="m-0 p-0 list-none">{d.appts.map((a) => <li key={a.id} className={cn("border-b border-border last:border-b-0", sp.a === a.id && "bg-hover")}><ApptRow a={a} href={qs({ a: a.id })} staffName={staffName.get(a.staff_id)} showStaff={role !== "staff"} /></li>)}</ul>
                 : <EmptyState title="這天沒有預約" body="按右上角「新增預約」。" />
             ) : <DayGrid d={d} range={dayRange(d)} hrefFor={(a) => qs({ a: a.id })} selected={sp.a} />}

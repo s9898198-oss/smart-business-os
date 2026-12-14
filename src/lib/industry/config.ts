@@ -9,7 +9,10 @@ import { z } from "zod";
  *
  * 目前的設定項目：
  *   customer_label／resource_label／service_label：稱呼（顧客、服務人員、服務項目）
- *   home、mobile_tabs：既有的美業首頁與手機分頁（F2 改成選單與首頁卡片設定）
+ *   home：首頁類型（目前只有 beauty）。設了 home，選單、手機分頁、首頁卡片就有一組程式內建的預設值（industry/layout.ts）
+ *   mobile_tabs：手機底部分頁；nav_first：排在選單最前面的功能；home_cards：各角色首頁要放哪些卡片、什麼順序（F2）
+ *   apply_labels：共用頁面（客戶、報價與案件）要不要改用 customer_label（F2；美業預設是）
+ *   這三項沒寫時用首頁類型的預設值，寫了就以設定檔為準
  *   subcategories：細類；scales：適用的經營規模；modules：推薦功能（必要／建議／可選）
  */
 
@@ -19,12 +22,26 @@ export type Scale = keyof typeof SCALES;
 const key = z.string().regex(/^[a-z][a-z0-9_]{0,29}$/, "代號只能用小寫英文、數字、底線，英文開頭");
 const label = z.string().trim().min(1).max(10);
 
+/** 首頁卡片（F2）：每張卡片自己會再檢查角色與權限，設定檔放了也不會讓沒權限的人看到資料 */
+export const HOME_CARDS = {
+  quick: "快速按鈕", next: "下一位客人", today_list: "今日清單", todo: "待處理", stats: "今日概況",
+  owner_kpi: "本月重點數字", sources: "本月來源", share_link: "預約連結",
+} as const;
+export type HomeCard = keyof typeof HOME_CARDS;
+/** 首頁的四種畫面：老闆（多人店）、店長／櫃台、員工、一人工作室 */
+export const HOME_VIEWS = { owner: "老闆", manager: "店長／櫃台", staff: "員工", solo: "一人工作室" } as const;
+export type HomeView = keyof typeof HOME_VIEWS;
+const cardList = z.array(z.enum(Object.keys(HOME_CARDS) as [HomeCard, ...HomeCard[]])).min(1).max(8);
+
 export const IndustryConfigSchema = z.object({
   customer_label: label.optional(),
   resource_label: label.optional(),
   service_label: label.optional(),
   home: z.literal("beauty").optional(),
   mobile_tabs: z.array(z.string().regex(/^[a-z][a-z0-9_.]{0,29}$/)).min(2).max(5).optional(),
+  nav_first: z.array(key).min(1).max(5).optional(),
+  home_cards: z.object({ owner: cardList.optional(), manager: cardList.optional(), staff: cardList.optional(), solo: cardList.optional() }).strict().optional(),
+  apply_labels: z.boolean().optional(),
   subcategories: z.array(z.object({ key, name: z.string().trim().min(1).max(20), note: z.string().max(80).optional() }).strict()).max(30).optional(),
   scales: z.array(z.enum(["solo", "individual", "team"])).min(1).max(3).optional(),
   /** 推薦功能：只決定開通精靈預先勾哪些，不會自己開通任何付費功能 */
@@ -37,6 +54,11 @@ export const IndustryConfigSchema = z.object({
   const subs = (c.subcategories ?? []).map((s) => s.key);
   if (new Set(subs).size !== subs.length) ctx.addIssue({ code: "custom", message: "細分類代號重複" });
   if (c.scales && new Set(c.scales).size !== c.scales.length) ctx.addIssue({ code: "custom", message: "經營規模重複" });
+  if (c.nav_first && new Set(c.nav_first).size !== c.nav_first.length) ctx.addIssue({ code: "custom", message: "選單順序有重複的功能" });
+  for (const [v, list] of Object.entries(c.home_cards ?? {})) {
+    if (list && new Set(list).size !== list.length) ctx.addIssue({ code: "custom", message: `首頁卡片（${HOME_VIEWS[v as HomeView]}）有重複` });
+  }
+  if ((c.nav_first || c.home_cards) && !c.home) ctx.addIssue({ code: "custom", message: "選單順序、首頁卡片要搭配首頁類型（home）一起設定" });
   const m = c.modules;
   if (m) {
     const all = [...(m.required ?? []), ...(m.recommended ?? []), ...(m.optional ?? [])];
@@ -84,6 +106,7 @@ export function mergeModuleAdvice(configs: IndustryConfig[]) {
 
 const ITEM_NAMES: Record<keyof IndustryConfig, string> = {
   customer_label: "顧客稱呼", resource_label: "人員稱呼", service_label: "服務稱呼", home: "首頁", mobile_tabs: "手機分頁",
+  nav_first: "選單順序", home_cards: "首頁卡片", apply_labels: "共用頁面稱呼",
   subcategories: "細分類", scales: "經營規模", modules: "推薦功能",
 };
 

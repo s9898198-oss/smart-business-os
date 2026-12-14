@@ -31,7 +31,7 @@ beforeAll(async () => {
 describe("功能目錄", () => {
   it("大分類：商家後台 9 類、總平台 8 類，名稱照業主定案", async () => {
     const { data } = await admin.from("menu_groups").select("scope, name").order("sort_order");
-    expect((data ?? []).filter((g) => g.scope === "tenant").map((g) => g.name)).toEqual(["營運首頁", "客戶與業務", "案件管理", "AI 智慧服務", "社群行銷", "財務管理", "預約與門市", "人員管理", "系統設定"]);
+    expect((data ?? []).filter((g) => g.scope === "tenant").map((g) => g.name)).toEqual(["營運首頁", "客戶與業務", "案件管理", "智慧經營", "社群行銷", "財務管理", "預約與門市", "人員管理", "系統設定"]);
     expect((data ?? []).filter((g) => g.scope === "platform").map((g) => g.name)).toEqual(["營運首頁", "商家管理", "業務管理", "案件管理", "產品管理", "財務管理", "用量管理", "系統設定"]);
   });
 

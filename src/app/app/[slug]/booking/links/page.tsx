@@ -22,7 +22,11 @@ export default async function LinksPage({ params }: { params: Promise<{ slug: st
   const head = <div className="px-5 md:px-0"><PageHeader back={{ href: base, label: "預約" }} title="線上預約" description="顧客不用登入，選服務、選時間、留電話就能預約。每條連結會記下顧客從哪裡來。" /></div>;
   if (!gate.ok) return (<>{head}<Panel><EmptyState title={gate.title} body={gate.body} /></Panel></>);
   const { ctx } = gate;
-  if (!canUseBookingPage(ctx)) return (<>{head}<Panel><EmptyState title="尚未開通線上預約頁" body="線上預約頁是另外開通的功能。如果想讓顧客自己預約，請聯絡我們。" /></Panel></>);
+  if (!canUseBookingPage(ctx)) {
+    // 商家有開通、只是這個角色沒有權限（例：一般員工）：不要出現加購說明（業主 12/14 補驗，D-065）
+    if (ctx.activeModules.has("booking_page")) return (<>{head}<Panel><EmptyState title="你的角色沒有查看來源統計的權限" body="請聯絡店長或老闆。" /></Panel></>);
+    return (<>{head}<Panel><EmptyState title="尚未開通線上預約頁" body="線上預約頁是另外開通的功能。如果想讓顧客自己預約，請聯絡我們。" /></Panel></>);
+  }
   if (!ctx.permissions.has("booking.setup")) return (<>{head}<Panel><EmptyState title="你的角色不能管理預約連結" body="請老闆或店長設定。" /></Panel></>);
   const db = await createClient();
   const t = ctx.tenant.id;

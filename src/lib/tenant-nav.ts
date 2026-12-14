@@ -1,7 +1,8 @@
 import type { NavItem } from "@/components/shell";
 import type { TenantContext } from "@/lib/tenant";
 import { todayTaipei } from "@/components/ui/misc";
-import { bookingRole, canUseBookingPage, homeLabel, isBeautyMode } from "@/lib/booking";
+import { bookingRole, canUseBookingPage, homeLabel } from "@/lib/booking";
+import { customerWord, labelsApply, resolveRoleLayout } from "@/lib/industry/layout";
 
 /** 只給我們自己用的功能（放在總平台），商家選單裡永遠不顯示，連「未開通」也不列 */
 const PLATFORM_ONLY = new Set(["knowledge"]);
@@ -22,6 +23,27 @@ const LOCKED_PITCH: Record<string, string> = {
 const LOCKED_LABEL: Record<string, string> = { booking: "線上預約" };
 /** 要先有另一個功能才有意義的子功能：主功能還沒開通時，不在未開通清單另列一項 */
 const LOCKED_UNDER: Record<string, string> = { booking_page: "booking" };
+
+/**
+ * 排在選單最前面的功能（設定檔 nav_first）可以有自己的子選單、手機分頁短名稱、「＋新增」去哪裡，
+ * 也可以把自己的子功能收進來（預約把「線上預約頁」收成子選單，不另列一項）。
+ * more：放進手機「更多」的子選單項目（主頁、新增已經在底部分頁上，不重複放）。
+ */
+type Featured = { item: NavItem; tab: string; newHref?: string; more: NavItem[]; absorbs: string[] };
+const FEATURED: Record<string, (ctx: TenantContext, base: string) => Featured> = {
+  booking: (ctx, base) => {
+    const main = bookingRole(ctx) === "staff" ? "我的預約" : "預約總表";
+    const setup = ctx.permissions.has("booking.setup");
+    const extra: NavItem[] = [
+      ...(setup ? [{ href: `${base}/booking/services`, label: "服務項目", icon: "catalog" }, { href: `${base}/booking/staff`, label: "人員與班表", icon: "staff" }] : []),
+      ...(setup && canUseBookingPage(ctx) ? [{ href: `${base}/booking/links`, label: "線上預約", icon: "chat" }] : []),
+    ];
+    return {
+      item: { href: `${base}/booking`, label: main, icon: "booking", children: [{ href: `${base}/booking/new`, label: "新增預約", icon: "add" }, { href: `${base}/booking`, label: main, icon: "booking" }, ...extra] },
+      tab: "預約", newHref: `${base}/booking/new`, more: extra, absorbs: ["booking_page"],
+    };
+  },
+};
 
 /** 依「商家授權 × 角色權限」組出選單。伺服器端仍會再檢查一次，選單只是體驗。 */
 export function buildTenantNav(ctx: TenantContext, opts: { solo?: boolean } = {}) {
@@ -51,29 +73,31 @@ export function buildTenantNav(ctx: TenantContext, opts: { solo?: boolean } = {}
   };
   let moduleItems: NavItem[] = usable.map((m) => ({ href: `${base}/${m.key}`, label: m.name, icon: m.key, children: subMenus[m.key] }));
 
-  // 美業版面（產業模板 home=beauty 且能用預約）：首頁名稱跟著角色、預約排第一、客戶改叫顧客、手機中間是「新增」。
-  // 其他產業完全不走這段，選單維持原樣。
-  const beauty = isBeautyMode(ctx);
-  if (beauty) {
-    const role = bookingRole(ctx);
-    const setup = ctx.permissions.has("booking.setup");
-    home.label = homeLabel(role, !!opts.solo);
-    const bookingItem: NavItem = {
-      href: `${base}/booking`, label: role === "staff" ? "我的預約" : "預約總表", icon: "booking",
-      children: [
-        { href: `${base}/booking/new`, label: "新增預約", icon: "add" },
-        { href: `${base}/booking`, label: role === "staff" ? "我的預約" : "預約總表", icon: "booking" },
-        ...(setup ? [{ href: `${base}/booking/services`, label: "服務項目", icon: "catalog" }, { href: `${base}/booking/staff`, label: "人員與班表", icon: "staff" }] : []),
-        ...(setup && canUseBookingPage(ctx) ? [{ href: `${base}/booking/links`, label: "線上預約", icon: "chat" }] : []),
-      ],
-    };
-    const customerLabel = ctx.tenant.industryConfig.customer_label ?? "顧客";
-    moduleItems = [
-      bookingItem,
-      ...moduleItems.filter((m) => m.icon !== "booking" && m.icon !== "booking_page").map((m) => m.icon === "crm"
-        ? { ...m, label: customerLabel, children: [{ href: `${base}/crm`, label: `${customerLabel}名單`, icon: "crm" }, ...(m.children ?? []).filter((c) => c.href !== `${base}/crm`)] }
-        : m),
-    ];
+  // 產業稱呼（設定檔 apply_labels，美業預設是）：客戶改叫顧客。沒設定的產業不走這段，選單維持原樣。
+  const config = ctx.tenant.industryConfig;
+  if (labelsApply(config)) {
+    const word = customerWord(ctx);
+    moduleItems = moduleItems.map((m) => m.icon === "crm"
+      ? { ...m, label: word, children: [{ href: `${base}/crm`, label: `${word}名單`, icon: "crm" }, ...(m.children ?? []).filter((c) => c.href !== `${base}/crm`).map((c) => c.href === `${base}/crm/new` ? { ...c, label: `新增${word}` } : c)] }
+      : m);
+  }
+
+  // 角色版面（設定檔 home，目前只有美業，而且這個人要能用預約）：首頁名稱跟著角色、指定的功能排最前面、手機分頁照設定檔。
+  // 一般商家（layout＝null）完全不走這段，選單維持原樣。
+  const layout = resolveRoleLayout(ctx);
+  const featured = new Map<string, Featured>();
+  if (layout) {
+    home.label = homeLabel(bookingRole(ctx), !!opts.solo);
+    const first: NavItem[] = [];
+    for (const key of layout.navFirst) {
+      const plain = moduleItems.find((m) => m.icon === key);
+      if (!plain) continue;
+      const f = FEATURED[key]?.(ctx, base);
+      if (f) featured.set(key, f);
+      first.push(f?.item ?? plain);
+    }
+    const absorbed = new Set([...featured.values()].flatMap((f) => f.absorbs));
+    moduleItems = [...first, ...moduleItems.filter((m) => !layout.navFirst.includes(m.icon) && !absorbed.has(m.icon))];
   }
   const expiredItems: NavItem[] = expired.map((m) => ({ href: `${base}/${m.key}`, label: m.name, icon: m.key, hint: "已到期" }));
   const manage: NavItem[] = [
@@ -89,13 +113,24 @@ export function buildTenantNav(ctx: TenantContext, opts: { solo?: boolean } = {}
   const more: NavItem = { href: `${base}/more`, label: "更多", icon: "more" };
   let mobileTabs: NavItem[] = [home, ...[...moduleItems, ...expiredItems].slice(0, 3), more];
   let moreItems: NavItem[] = [...[...moduleItems, ...expiredItems].slice(3), ...manage, { href: "/select", label: "切換工作區", icon: "grid" }];
-  if (beauty) {
-    // 美業手機：今日／預約／＋新增／顧客／更多（依交接文件四種角色畫面）
-    const [bookingItem, ...rest] = moduleItems;
-    const crm = rest.find((m) => m.icon === "crm");
-    const tabs = [home, { ...bookingItem, label: "預約", children: undefined }, { href: `${base}/booking/new`, label: "新增", icon: "add" }, ...(crm ? [{ ...crm, children: undefined }] : []), more];
-    mobileTabs = tabs;
-    moreItems = [...(bookingItem.children ?? []).filter((c) => !["新增預約", "預約總表", "我的預約"].includes(c.label)), ...rest.filter((m) => m !== crm), ...expiredItems, ...manage, { href: "/select", label: "切換工作區", icon: "grid" }];
+  if (layout) {
+    // 手機底部分頁照設定檔（美業：今日／預約／＋新增／顧客／更多）。沒開通或沒權限的功能直接略過，不會出現空分頁。
+    const newHref = featured.get(layout.navFirst[0])?.newHref;
+    const tabs: NavItem[] = layout.mobileTabs.flatMap((t): NavItem[] => {
+      if (t === "home") return [home];
+      if (t === "more") return [more];
+      if (t === "new") return newHref ? [{ href: newHref, label: "新增", icon: "add" }] : [];
+      const m = moduleItems.find((x) => x.icon === t);
+      return m ? [{ ...m, label: featured.get(t)?.tab ?? m.label, children: undefined }] : [];
+    });
+    // 「更多」一定要在（員工、商家設定、帳號安全都在裡面）
+    mobileTabs = tabs.includes(more) ? tabs : [...tabs.slice(0, 4), more];
+    const inTabs = new Set(layout.mobileTabs);
+    moreItems = [
+      ...[...featured.entries()].filter(([k]) => inTabs.has(k)).flatMap(([, f]) => f.more),
+      ...moduleItems.filter((m) => !inTabs.has(m.icon)),
+      ...expiredItems, ...manage, { href: "/select", label: "切換工作區", icon: "grid" },
+    ];
   }
   return { nav, manage, locked, mobileTabs, moreItems };
 }

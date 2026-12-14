@@ -49,7 +49,8 @@ export function Section({ title, aside, children, className, id, fold }: { title
   }
   return (
     <section id={id} className={cn("flex flex-col gap-3", id && "scroll-mt-20", className)}>
-      <div className="flex items-baseline justify-between gap-3 px-5 md:px-0">
+      {/* 右邊說明放不下時整段換到標題下一行，標題不會被擠窄（業主 12/14：360 寬「功能授權」被擠成一字一行） */}
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-5 md:px-0">
         <h2 className="m-0 text-[14px] font-semibold tracking-[-0.005em]">{title}</h2>
         {aside ? <span className="text-[12px] text-muted-foreground">{aside}</span> : null}
       </div>
