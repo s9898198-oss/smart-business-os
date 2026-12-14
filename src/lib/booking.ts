@@ -7,10 +7,7 @@ import type { TenantContext } from "@/lib/tenant";
 
 export type BookingRole = "owner" | "manager" | "staff";
 
-/** 這家商家是不是走美業版面：產業模板有設定 home=beauty，而且這個人能用預約。 */
-export function isBeautyMode(ctx: TenantContext) {
-  return ctx.tenant.industryConfig.home === "beauty" && canUseBooking(ctx);
-}
+// 「是不是走美業版面」改由產業設定檔決定（F2）：見 lib/industry/layout.ts 的 resolveRoleLayout
 export function canUseBooking(ctx: TenantContext) {
   return ctx.activeModules.has("booking") && ctx.permissions.has("module.booking");
 }

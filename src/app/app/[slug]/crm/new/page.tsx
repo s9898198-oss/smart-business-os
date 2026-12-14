@@ -6,6 +6,7 @@ import { ActionForm, L, Textarea } from "@/components/ui/action-form";
 import { bestPromotion, formatMoney, moneyInputValue, type Promotion } from "@/lib/pricing";
 import { PlanFields } from "./plan-fields";
 import { createCustomer } from "../actions";
+import { customerWord } from "@/lib/industry/layout";
 
 /** 台灣縣市（北到南、再到離島），最後是海外 */
 const REGIONS = ["台北市", "新北市", "基隆市", "桃園市", "新竹市", "新竹縣", "苗栗縣", "台中市", "彰化縣", "南投縣", "雲林縣", "嘉義市", "嘉義縣", "台南市", "高雄市", "屏東縣", "宜蘭縣", "花蓮縣", "台東縣", "澎湖縣", "金門縣", "連江縣", "海外"];
@@ -20,9 +21,10 @@ export const metadata = { title: "新增客戶" };
 export default async function NewCustomerPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const gate = await moduleGate(slug, "crm");
+  const w = customerWord(gate.ctx); // 美業叫「顧客」，其他產業維持「客戶」（產業設定檔 apply_labels）
   const header = (
     <div className="px-5 md:px-0">
-      <PageHeader back={{ href: `/app/${slug}/crm`, label: "客戶" }} title="新增客戶" description="每一格都可以不填，先建起來之後再補。選了服務內容，就會同時建立案件。" />
+      <PageHeader back={{ href: `/app/${slug}/crm`, label: w }} title={`新增${w}`} description="每一格都可以不填，先建起來之後再補。選了服務內容，就會同時建立案件。" />
     </div>
   );
   if (!gate.ok) return (<>{header}<Panel><EmptyState title={gate.title} body={gate.body} /></Panel></>);
@@ -53,8 +55,8 @@ export default async function NewCustomerPage({ params }: { params: Promise<{ sl
   return (
     <>
       {header}
-      <ActionForm action={createCustomer} hidden={{ slug }} submit="新增客戶" kind="primary">
-        <Section title="客戶資料" aside="全部選填">
+      <ActionForm action={createCustomer} hidden={{ slug }} submit={`新增${w}`} kind="primary">
+        <Section title={`${w}資料`} aside="全部選填">
           <Panel className="px-5 md:px-6 py-5 grid gap-3">
             <div className="grid gap-3 md:grid-cols-3">
               <L label="姓名" hint="沒填會用暱稱、電話或管道帳號當名字"><Input name="name" maxLength={80} placeholder="王小明" /></L>

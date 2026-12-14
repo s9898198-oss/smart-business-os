@@ -11,6 +11,7 @@ import { META_PLATFORMS, inboxConfig, metaStale, syncMeta } from "@/lib/inbox/sy
 import { setMetaSync, syncInboxNow } from "./actions";
 import { ImportPanel } from "./import-panel";
 import { PLATFORM_LABEL, STAGE_LABEL } from "./labels";
+import { customerWord } from "@/lib/industry/layout";
 
 const FILTERS = [
   ["", "全部"], ["waiting", "客人在等回覆"], ["quoted", "已報價"], ["handoff", "轉真人"],
@@ -21,6 +22,7 @@ export default async function InboxPage({ params, searchParams }: { params: Prom
   const { slug } = await params;
   const sp = await searchParams;
   const gate = await moduleGate(slug, "crm");
+  const w = customerWord(gate.ctx); // 美業叫「顧客」，其他產業維持「客戶」（產業設定檔 apply_labels）
   const base = `/app/${slug}/crm/inbox`;
   const header = <div className="px-5 md:px-0"><PageHeader eyebrow={gate.ctx.tenant.name} title="粉專訊息" description="FB、IG 私訊。這一版只讀：不會從 BOS 回覆或追訪客人，回覆請照舊在均祐企業或 Meta 收件匣。" actions={<Link href={`/app/${slug}/crm`} className="inline-flex items-center h-10 px-4 rounded-[12px] border border-border bg-surface text-[14px] font-semibold hover:bg-hover">回客戶</Link>} /></div>;
   if (!gate.ok) return (<>{header}<Panel><EmptyState title={gate.title} body={gate.body} /></Panel></>);
@@ -110,7 +112,7 @@ export default async function InboxPage({ params, searchParams }: { params: Prom
                         <span className="flex items-center gap-2 min-w-0">
                           <span className="font-medium truncate">{x.contact_name || "（沒有名稱）"}</span>
                           <Tag>{PLATFORM_LABEL[x.platform]}</Tag>
-                          {c ? <span className="text-[13px] text-muted-foreground truncate">客戶：{c.name}</span> : null}
+                          {c ? <span className="text-[13px] text-muted-foreground truncate">{w}：{c.name}</span> : null}
                         </span>
                         <span className="text-[13px] text-muted-foreground truncate">{x.last_direction === "out" ? "我們：" : ""}{x.last_preview || "（沒有文字，可能是圖片或貼圖）"}</span>
                       </span>

@@ -12,17 +12,19 @@ import { loadCaseSocial } from "@/lib/social/case-posts";
 import { taipeiDay } from "@/lib/finance/month-detail";
 import { InboxVolumeSection } from "@/components/inbox-volume";
 import { loadInboxVolume } from "@/lib/inbox/volume";
+import { customerWord } from "@/lib/industry/layout";
 
 export default async function OrderPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ tab?: string; month?: string; todo?: string; period?: string | string[] }> }) {
   const { slug } = await params;
   const sp = await searchParams;
   const gate = await moduleGate(slug, "order");
+  const w = customerWord(gate.ctx); // 美業叫「顧客」，其他產業維持「客戶」（產業設定檔 apply_labels）
   const base = `/app/${slug}/order`;
   // 業主 12/13：點這頁上方「待收款案件」→ 標題就是待收款案件、下面直接列出來；處理完一筆按返回接著下一筆
   const todo = sp.todo === "unpaid" ? "unpaid" : null;
   const header = todo
     ? <div className="px-5 md:px-0"><PageHeader back={{ href: base, label: "報價與案件" }} title="待收款案件" description="還沒收齊款的進行中案件（未收款、部分收款）。點一筆記收款，處理完按返回接著下一筆。" /></div>
-    : <div className="px-5 md:px-0"><PageHeader eyebrow={gate.ctx.tenant.name} title="報價與案件" description="報價成交後自動變成案件；新客戶在「新增客戶」選服務內容也會直接建立案件。準備期從簽約隔天起算，剩 7 天、剩 3 天、到期當天會提醒。" /></div>;
+    : <div className="px-5 md:px-0"><PageHeader eyebrow={gate.ctx.tenant.name} title="報價與案件" description={`報價成交後自動變成案件；新${w}在「新增${w}」選服務內容也會直接建立案件。準備期從簽約隔天起算，剩 7 天、剩 3 天、到期當天會提醒。`} /></div>;
   if (!gate.ok) return (<>{header}<Panel><EmptyState title={gate.title} body={gate.body} /></Panel></>);
   const { ctx } = gate;
   const tab = sp.tab === "quotes" ? "quotes" : sp.tab === "closed" ? "closed" : sp.tab === "prep" ? "prep" : "cases";
@@ -74,7 +76,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
           {listed.length === 0 ? (
             todo ? <EmptyState title="沒有待收款的案件" body="進行中的案件都收齊款了。" />
               : pick ? <EmptyState title={`${monthName(pick)}沒有新簽的案件`} body="這裡看的是簽約日；取消的案件不算。" />
-              : <EmptyState title={tab === "cases" ? "目前沒有進行中的案件" : tab === "prep" ? "目前沒有準備中的案件" : "還沒有結案的案件"} body="在「客戶 → 新增客戶」選服務內容，或報價成交後，案件會自動出現在這裡。" />
+              : <EmptyState title={tab === "cases" ? "目前沒有進行中的案件" : tab === "prep" ? "目前沒有準備中的案件" : "還沒有結案的案件"} body={`在「${w} → 新增${w}」選服務內容，或報價成交後，案件會自動出現在這裡。`} />
           ) : (
             <ul className="m-0 p-0 list-none">
               {listed.map((o) => {
@@ -165,7 +167,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
         listPanel
       ) : (
         <Panel>
-          {(quotes ?? []).length === 0 ? <EmptyState title="還沒有報價" body="從下方選客戶建立第一張報價。" /> : (
+          {(quotes ?? []).length === 0 ? <EmptyState title="還沒有報價" body={`從下方選${w}建立第一張報價。`} /> : (
             <ul className="m-0 p-0 list-none">
               {(quotes ?? []).map((q) => {
                 const c = (Array.isArray(q.customers) ? q.customers[0] : q.customers) as { name: string } | null;
@@ -188,13 +190,13 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
         <Panel className="px-5 md:px-6 py-5">
           {(customers ?? []).length ? (
             <ActionForm action={createQuote} hidden={{ slug }} submit="建立報價" inline>
-              <L label="客戶" className="md:w-56"><Select name="customerId" required defaultValue="">{[<option key="" value="" disabled>選擇客戶</option>, ...(customers ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)]}</Select></L>
+              <L label={w} className="md:w-56"><Select name="customerId" required defaultValue="">{[<option key="" value="" disabled>選擇{w}</option>, ...(customers ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)]}</Select></L>
               <L label="報價名稱" className="md:w-64"><Input name="title" maxLength={80} placeholder="品牌短影音方案" /></L>
               <L label="來源" className="md:w-36">
                 <Select name="source" defaultValue="manual"><option value="manual">一般</option><option value="line">LINE</option><option value="instagram">Instagram</option><option value="facebook">Facebook</option><option value="website">網站</option><option value="referral">介紹</option></Select>
               </L>
             </ActionForm>
-          ) : <p className="m-0 text-[14px] text-subtle-foreground">要先有客戶才能報價。<Link href={`/app/${slug}/crm`} className="underline underline-offset-4">到「客戶」新增</Link></p>}
+          ) : <p className="m-0 text-[14px] text-subtle-foreground">要先有{w}才能報價。<Link href={`/app/${slug}/crm`} className="underline underline-offset-4">到「{w}」新增</Link></p>}
         </Panel>
       </Section>
     </>

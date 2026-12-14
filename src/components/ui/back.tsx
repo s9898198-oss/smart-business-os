@@ -120,6 +120,7 @@ export function BackLink({ href, label }: { href: string; label: string }) {
   const to = prev?.url ?? href;
   const name = prev ? (prev.title ?? "上一頁") : label;
   // 往下滑、標題旁的返回鍵看不到時，左上角浮出同一個返回鍵（長頁面也一鍵回去）
+  // 手機（業主 12/14：浮動返回鍵會遮住文字）：縮成圓形小按鈕，放進最上面那條商家名稱列（蓋在商家標誌上），不再蓋到頁面內容
   const ref = useRef<HTMLAnchorElement>(null);
   const [floating, setFloating] = useState(false);
   useEffect(() => {
@@ -158,11 +159,11 @@ export function BackLink({ href, label }: { href: string; label: string }) {
         onClick={onClick}
         tabIndex={floating ? 0 : -1}
         aria-hidden={!floating}
-        className={`fixed z-20 left-3 md:left-[272px] top-[calc(env(safe-area-inset-top)+60px)] md:top-4 inline-flex items-center gap-1 h-11 md:h-10 pl-2 pr-4 max-w-[calc(100vw-24px)] md:max-w-[420px] rounded-full bg-surface/90 backdrop-blur-xl border border-border shadow-[0_6px_24px_-8px_rgba(0,0,0,0.25)] text-[15px] md:text-[14px] font-medium text-foreground focus-ring transition-[opacity,transform] duration-200 ${floating ? "opacity-100 translate-y-0" : "opacity-0 -translate-y-2 pointer-events-none"}`}
+        className={`fixed z-20 left-2 md:left-[272px] top-[calc(env(safe-area-inset-top)+4px)] md:top-4 inline-flex items-center justify-center md:justify-start gap-1 size-11 md:size-auto md:h-10 md:pl-2 md:pr-4 md:max-w-[420px] rounded-full bg-surface border border-border shadow-[0_6px_24px_-8px_rgba(0,0,0,0.25)] md:bg-surface/90 md:backdrop-blur-xl text-[14px] font-medium text-foreground focus-ring transition-[opacity,transform] duration-200 ${floating ? "opacity-100 translate-y-0" : "opacity-0 -translate-y-2 pointer-events-none"}`}
         aria-label={text}
       >
         <ChevronLeft size={20} strokeWidth={2} className="shrink-0" aria-hidden="true" />
-        <span className="truncate">{text}</span>
+        <span className="hidden md:inline truncate">{text}</span>
       </Link>
     </>
   );

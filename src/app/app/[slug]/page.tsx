@@ -11,8 +11,12 @@ import { loadInboxVolume } from "@/lib/inbox/volume";
 import { MonthlyNumbers, type Pnl } from "./order/monthly-numbers";
 import { casesByMonth, shiftMonth } from "@/lib/finance/month-detail";
 import { formatMoney } from "@/lib/pricing";
-import { bookingRole, homeLabel, isBeautyMode } from "@/lib/booking";
+import { bookingRole, homeLabel } from "@/lib/booking";
+import { resolveRoleLayout } from "@/lib/industry/layout";
+import { getPreference } from "@/lib/preferences";
 import { BeautyHome } from "./beauty-home";
+import { isSoloShop, myStaffIds } from "./booking/data";
+import { switchHomeView } from "./preferences";
 
 export const metadata = { title: "今日總覽" };
 
@@ -53,19 +57,20 @@ export default async function TenantHome({ params, searchParams }: {
   const savedMonth = typeof expense === "string" && /^\d{4}-\d{2}$/.test(expense) ? expense : null;
   const savedNote = !savedMonth ? null : expected ? "已記成預計扣款。預計扣款不算進當月費用，扣款後到公司費用按「已扣款」才會算進來。" : savedMonth === month ? "已記錄這筆支出，下面是更新後的本月數字。" : `已記錄，這筆記在 ${monthName(savedMonth)}，不算在本月數字裡。`;
 
-  // 美業商家（有開預約）：首頁換成角色預設畫面，其他產業完全不變
-  const beauty = isBeautyMode(ctx);
-  let solo = false;
-  if (beauty) {
-    const { count } = await db.from("staff_members").select("id", { count: "exact", head: true }).eq("tenant_id", ctx.tenant.id).eq("status", "active");
-    solo = (count ?? 0) <= 1;
-  }
-  const beautyRole = beauty ? bookingRole(ctx) : null;
+  // 有角色版面的商家（產業設定檔 home，目前是美業，而且這個人能用預約）：首頁換成角色預設畫面，其他產業完全不變
+  const layout = resolveRoleLayout(ctx);
+  const beauty = !!layout;
+  const solo = layout ? await isSoloShop(ctx.tenant.id) : false;
+  const beautyRole = layout ? bookingRole(ctx) : null;
+  // 「切換成我的工作」：老闆、店長自己也接客（帳號綁定服務人員）、而且不是一人工作室時才有；選擇記在帳號上
+  const canSwitch = !!layout && beautyRole !== "staff" && !solo && (await myStaffIds(ctx.tenant.id)).length > 0;
+  const mine = canSwitch && (await getPreference(ctx, "home_view")) === "mine";
 
   return (
     <>
-      <div className="px-5 md:px-0"><PageHeader eyebrow={`${dateLabel}・${ctx.tenant.industryName}`} title={beautyRole ? homeLabel(beautyRole, solo) : "今日總覽"} /></div>
-      {beauty ? <BeautyHome ctx={ctx} slug={slug} solo={solo} /> : null}
+      <div className="px-5 md:px-0"><PageHeader eyebrow={`${dateLabel}・${ctx.tenant.industryName}`} title={mine ? "我的今日" : beautyRole ? homeLabel(beautyRole, solo) : "今日總覽"} /></div>
+      {canSwitch ? <HomeViewSwitch slug={slug} mine={mine} shopLabel={homeLabel(beautyRole!, solo)} /> : null}
+      {layout ? <BeautyHome ctx={ctx} slug={slug} solo={solo} layout={layout} mine={mine} /> : null}
 
       {pnl ? (
         <Section title={`${Number(month.slice(5))} 月經營數字`} aside={
@@ -161,5 +166,25 @@ export default async function TenantHome({ params, searchParams }: {
         </Panel>
       </Section>
     </>
+  );
+}
+
+/** 首頁「全店／我的工作」切換：送出表單存到帳號上，換裝置也記得 */
+function HomeViewSwitch({ slug, mine, shopLabel }: { slug: string; mine: boolean; shopLabel: string }) {
+  const item = (v: "shop" | "mine", label: string) => {
+    const on = mine === (v === "mine");
+    return (
+      <button name="view" value={v} aria-pressed={on}
+        className={cn("inline-flex items-center h-9 md:h-8 px-3.5 rounded-full text-[13px] font-medium state-transition focus-ring",
+          on ? "bg-foreground text-on-foreground" : "text-subtle-foreground hover:bg-hover")}>{label}</button>
+    );
+  };
+  return (
+    <form action={switchHomeView} className="px-5 md:px-0 flex items-center gap-2">
+      <input type="hidden" name="slug" value={slug} />
+      <div role="group" aria-label="首頁顯示" className="inline-flex gap-1 p-1 rounded-full border border-border bg-surface">
+        {item("shop", shopLabel)}{item("mine", "我的工作")}
+      </div>
+    </form>
   );
 }

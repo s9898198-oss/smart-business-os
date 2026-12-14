@@ -4,12 +4,14 @@ import { EmptyState, PageHeader, Panel, Section } from "@/components/ui/misc";
 import { Input, Select } from "@/components/ui/field";
 import { ActionForm, L } from "@/components/ui/action-form";
 import { saveStage } from "../actions";
+import { customerWord } from "@/lib/industry/layout";
 
 export default async function StagesPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const gate = await moduleGate(slug, "crm");
+  const w = customerWord(gate.ctx); // 美業叫「顧客」，其他產業維持「客戶」（產業設定檔 apply_labels）
   const base = `/app/${slug}/crm`;
-  const header = <div className="px-5 md:px-0"><PageHeader back={{ href: base, label: "客戶" }} title="銷售階段設定" description="依你的接單流程命名；數字越小越前面。封存的階段不會出現在選單，已在該階段的客人不受影響。" /></div>;
+  const header = <div className="px-5 md:px-0"><PageHeader back={{ href: base, label: w }} title="銷售階段設定" description="依你的接單流程命名；數字越小越前面。封存的階段不會出現在選單，已在該階段的客人不受影響。" /></div>;
   if (!gate.ok) return (<>{header}<Panel><EmptyState title={gate.title} body={gate.body} /></Panel></>);
   if (!gate.ctx.permissions.has("settings.manage")) return (<>{header}<Panel><EmptyState title="你的角色沒有使用權限" body="銷售階段屬於商家設定，請老闆調整。" /></Panel></>);
   const supabase = await createClient();

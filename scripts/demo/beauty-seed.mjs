@@ -12,6 +12,8 @@ const tz = (day, hm) => new Date(`${day}T${hm}:00+08:00`).toISOString();
 const ymd = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(d);
 const TODAY = process.env.SEED_DAY ?? ymd(new Date());   // 晚上跑種子資料時可指定明天（線上預約不收已過去的時間）
 const addDays = (day, n) => { const d = new Date(day + "T12:00:00+08:00"); d.setUTCDate(d.getUTCDate() + n); return ymd(d); };
+// 小晴每週休一天：排在種子日的四天後（種子日到第三天都有上班，哪一天跑都一樣）
+const OFF_DAY = (new Date(TODAY + "T12:00:00+08:00").getUTCDay() + 4) % 7;
 const must = (r, what) => { if (r.error) throw new Error(`${what}: ${r.error.message}`); return r.data; };
 
 async function user(email, name) {
@@ -58,7 +60,7 @@ const shifts = [];
 for (let d = 0; d < 7; d++) {
   shifts.push({ tenant_id: A, staff_id: S["晴"], weekday: d, start_time: "10:00", end_time: "21:00" });
   shifts.push({ tenant_id: A, staff_id: S["安安"], weekday: d, start_time: "10:00", end_time: "20:00" });
-  if (d !== 2) shifts.push({ tenant_id: A, staff_id: S["小晴"], weekday: d, start_time: "12:00", end_time: "21:00" });
+  if (d !== OFF_DAY) shifts.push({ tenant_id: A, staff_id: S["小晴"], weekday: d, start_time: "12:00", end_time: "21:00" });
 }
 must(await owner.from("staff_shifts").insert(shifts), "班表");
 must(await owner.from("business_hours").insert(Array.from({ length: 7 }, (_, d) => ({ tenant_id: A, weekday: d, open_time: "10:00", close_time: "21:00" }))), "營業時間");

@@ -11,12 +11,14 @@ import { addCost, addDeliveryItem, addPayment, cancelOrder, saveDeliverable, set
 import { DAY_MODE, ORDER_STATUS, PAYMENT_KIND, PAYMENT_METHOD, PAYMENT_STATUS, dueLabel } from "../labels";
 import { loadCaseSocial } from "@/lib/social/case-posts";
 import { PostRow } from "../../social/post-row";
+import { customerWord } from "@/lib/industry/layout";
 
 const DELIVERY_KIND_LABEL: Record<string, string> = { video: "短影音", post: "圖文", other: "其他" };
 
 export default async function CasePage({ params }: { params: Promise<{ slug: string; id: string }> }) {
   const { slug, id } = await params;
   const gate = await moduleGate(slug, "order");
+  const w = customerWord(gate.ctx); // 美業叫「顧客」，其他產業維持「客戶」（產業設定檔 apply_labels）
   const base = `/app/${slug}/order`;
   if (!gate.ok) return (<><div className="px-5 md:px-0"><PageHeader eyebrow={gate.ctx.tenant.name} title="案件" /></div><Panel><EmptyState title={gate.title} body={gate.body} /></Panel></>);
   const { ctx } = gate;
@@ -193,11 +195,11 @@ export default async function CasePage({ params }: { params: Promise<{ slug: str
         </Section>
       ) : canSocial ? (
         <Section title="社群發布">
-          <Panel><EmptyState title="這個案件還沒綁社群帳號" body="到「社群行銷 → 帳號」把這個客戶的帳號選到這個案件，這裡就會顯示每篇貼文的發布狀況。" /></Panel>
+          <Panel><EmptyState title="這個案件還沒綁社群帳號" body={`到「社群行銷 → 帳號」把這個${w}的帳號選到這個案件，這裡就會顯示每篇貼文的發布狀況。`} /></Panel>
         </Section>
       ) : null}
 
-      <Section title="交付紀錄" aside="用其他方式交給客戶的，逐件記下來（例：LINE 傳短影音）">
+      <Section title="交付紀錄" aside={`用其他方式交給${w}的，逐件記下來（例：LINE 傳短影音）`}>
         <Panel>
           {(dItems ?? []).length ? (
             <ul className="m-0 p-0 list-none">
@@ -221,7 +223,7 @@ export default async function CasePage({ params }: { params: Promise<{ slug: str
               <L label="類型" className="md:w-28"><Select name="kind" defaultValue="video">{Object.entries(DELIVERY_KIND_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></L>
               <L label="標題" className="md:w-64"><Input name="title" required maxLength={200} placeholder="第 1 支｜開箱" /></L>
               <L label="交付日" className="md:w-40" hint="空白＝還沒交"><Input name="deliveredOn" type="date" /></L>
-              <L label="備註" className="md:w-48"><Input name="note" maxLength={500} placeholder="LINE 傳給客戶" /></L>
+              <L label="備註" className="md:w-48"><Input name="note" maxLength={500} placeholder={`LINE 傳給${w}`} /></L>
             </ActionForm>
             <p className="m-0 mt-2 text-[12px] text-muted-foreground">同一類、同一個標題只算一件，重做或改版不會變兩件。排在社群排程裡的圖文不用另外記。</p>
           </div>
