@@ -48,7 +48,7 @@ describe("功能目錄", () => {
     expect(by.crm).toMatchObject({ group_key: "t_customer", dev_status: "released" });
     expect(by.catalog).toMatchObject({ group_key: "t_customer", dev_status: "released" });
     expect(by.order).toMatchObject({ group_key: "t_case", dev_status: "released" });
-    expect(by.booking).toMatchObject({ dev_status: "planned" });
+    expect(by.booking).toMatchObject({ group_key: "t_booking", dev_status: "beta" }); // 美業 B1 開始測試
   });
 
   it("商家老闆不能新增或修改功能", async () => {
