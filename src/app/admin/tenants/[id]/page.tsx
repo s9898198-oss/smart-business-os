@@ -4,6 +4,13 @@ import { PageHeader, Panel, Section, Status, Notice, formatDateTime, todayTaipei
 import { EntitlementRow, InviteForm } from "./forms";
 import { revokeInvitation, setTenantStatus } from "../../actions";
 import { industryLabel, logoPublicUrl } from "@/lib/tenant";
+import { SCALES } from "@/lib/industry/config";
+
+type IndustryRow = {
+  industry_key: string; kind: string; subcategory: string | null; template_version: number;
+  industry_template_versions: VersionRow | VersionRow[] | null;
+};
+type VersionRow = { config: unknown; industry_templates: { name: string; version: number } | { name: string; version: number }[] | null };
 
 export const metadata = { title: "商家詳情" };
 
@@ -19,19 +26,25 @@ export default async function TenantDetail({ params, searchParams }: { params: P
     .maybeSingle();
   if (!t) notFound();
 
-  const [{ data: modules }, { data: ents }, { data: records }, { data: members }, { data: invites }, { data: sources }] = await Promise.all([
+  const [{ data: modules }, { data: ents }, { data: records }, { data: members }, { data: invites }, { data: sources }, inds, stores, scale] = await Promise.all([
     supabase.from("modules").select("key, name, depends_on, dev_status").order("sort_order"),
     supabase.from("tenant_entitlements").select("module_key, status, expires_on, note, updated_at").eq("tenant_id", id),
     supabase.from("module_test_records").select("module_key").eq("tenant_id", id),
     supabase.from("memberships").select("id, status, user_id, roles(name), profiles:user_id(email, full_name)").eq("tenant_id", id),
     supabase.from("invitations").select("id, email, expires_at, accepted_at, revoked_at, created_at, roles(name)").eq("tenant_id", id).order("created_at", { ascending: false }).limit(20),
     supabase.from("entitlement_sources").select("id, module_key, source_type, starts_on, expires_on, status, note").eq("tenant_id", id).order("created_at"),
+    // F1：產業、模板版本、門店（資料庫還沒部署 F1 時查詢失敗，整區不顯示）
+    supabase.from("tenant_industries").select("industry_key, kind, subcategory, template_version, industry_template_versions(config, industry_templates(name, version))").eq("tenant_id", id),
+    supabase.from("stores").select("id, name, is_main, status, region").eq("tenant_id", id).order("is_main", { ascending: false }).order("sort_order"),
+    supabase.from("tenants").select("business_scale").eq("id", id).maybeSingle(),
   ]);
   const today = todayTaipei();
   const ind = (Array.isArray(t.industry_templates) ? t.industry_templates[0] : t.industry_templates) as { name: string } | null;
   const br = (Array.isArray(t.tenant_branding) ? t.tenant_branding[0] : t.tenant_branding) as { primary_color: string; logo_path: string | null } | null;
   const logo = logoPublicUrl(br?.logo_path ?? null);
   const one = <T,>(x: T | T[] | null): T | null => (Array.isArray(x) ? x[0] ?? null : x);
+  const scaleKey = (scale.data as { business_scale?: string | null } | null)?.business_scale ?? null;
+  const scaleLabel = scaleKey && scaleKey in SCALES ? SCALES[scaleKey as keyof typeof SCALES] : "未設定（既有商家）";
 
   return (
     <>
@@ -68,6 +81,48 @@ export default async function TenantDetail({ params, searchParams }: { params: P
           </div>
         ))}
       </Panel>
+
+      {!inds.error && !stores.error ? (
+        <Section title="產業與門店" aside="模板更新不會自動套用到這家商家">
+          <Panel>
+            <ul className="m-0 p-0 list-none">
+              {((inds.data ?? []) as IndustryRow[]).sort((a, b) => (a.kind === "primary" ? -1 : b.kind === "primary" ? 1 : 0)).map((r) => {
+                const ver = one(r.industry_template_versions);
+                const tpl = one(ver?.industry_templates ?? null);
+                const subs = (ver?.config as { subcategories?: { key: string; name: string }[] } | undefined)?.subcategories ?? [];
+                const sub = r.subcategory ? subs.find((x) => x.key === r.subcategory)?.name ?? r.subcategory : null;
+                const behind = tpl && tpl.version > r.template_version;
+                return (
+                  <li key={r.industry_key} className="flex flex-wrap items-baseline justify-between gap-2 px-5 py-3 border-b border-border">
+                    <span className="flex items-baseline gap-2 min-w-0">
+                      <span className="text-[12px] text-muted-foreground shrink-0">{r.kind === "primary" ? "主行業" : "兼營"}</span>
+                      <span className="font-medium">{industryLabel(r.industry_key, r.industry_key === t.industry_key ? t.industry_custom : null, tpl?.name)}</span>
+                      {sub ? <span className="text-[13px] text-subtle-foreground">・{sub}</span> : null}
+                    </span>
+                    <span className="text-[13px] tabular-nums">
+                      模板第 {r.template_version} 版{behind ? <span className="text-muted-foreground">（最新第 {tpl!.version} 版，尚未套用）</span> : <span className="text-muted-foreground">（最新）</span>}
+                    </span>
+                  </li>
+                );
+              })}
+              <li className="flex items-baseline justify-between gap-2 px-5 py-3 border-b border-border">
+                <span className="text-[12px] text-muted-foreground">經營規模</span>
+                <span className="text-[13px]">{scaleLabel}</span>
+              </li>
+              <li className="flex flex-col gap-1.5 px-5 py-3">
+                <span className="text-[12px] text-muted-foreground">門店（{(stores.data ?? []).length} 家）</span>
+                <span className="flex flex-wrap gap-2">
+                  {(stores.data ?? []).map((st) => (
+                    <span key={st.id} className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-[13px]">
+                      {st.name}{st.is_main ? <span className="text-muted-foreground">・主店</span> : null}{st.region ? <span className="text-muted-foreground">・{st.region}</span> : null}{st.status !== "active" ? <span className="text-muted-foreground">・已停用</span> : null}
+                    </span>
+                  ))}
+                </span>
+              </li>
+            </ul>
+          </Panel>
+        </Section>
+      ) : null}
 
       <Section title="功能授權" aside="同一功能可有多個來源（買斷、訂閱、贈送…），任一有效就能用；這裡的開關只管「手動開通」；資料不會刪除">
         <Panel>
