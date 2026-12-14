@@ -5,6 +5,7 @@ import { requireUser, type SessionUser } from "@/lib/session";
 import { writeAudit } from "@/lib/audit";
 
 export type ModuleInfo = { key: string; name: string; description: string; depends_on: string[]; sort_order: number; group_key: string; dev_status: string; stage_label: string };
+export type IndustryConfig = { home?: string; customer_label?: string; resource_label?: string; service_label?: string; mobile_tabs?: string[] };
 export type Entitlement = { module_key: string; status: string; starts_on: string; expires_on: string | null };
 
 export type TenantContext = {
@@ -17,6 +18,8 @@ export type TenantContext = {
     isPlatform: boolean; // 我們公司（tenant 0）
     industryKey: string;
     industryName: string;
+    /** 產業模板設定（例：美業的顧客／服務人員名稱、手機導覽）。沒有設定的產業是空物件，畫面維持原樣。 */
+    industryConfig: IndustryConfig;
     contactPhone: string | null;
     contactEmail: string | null;
     primaryColor: string;
@@ -60,7 +63,7 @@ export const getTenantContext = cache(async (slug: string): Promise<TenantContex
   // RLS：只查得到自己有成員身分的商家
   const { data: t } = await supabase
     .from("tenants")
-    .select("id, slug, name, status, is_platform, industry_key, industry_custom, contact_phone, contact_email, industry_templates(name), tenant_branding(primary_color, logo_path)")
+    .select("id, slug, name, status, is_platform, industry_key, industry_custom, contact_phone, contact_email, industry_templates(name, config), tenant_branding(primary_color, logo_path)")
     .eq("slug", slug)
     .maybeSingle();
   if (!t) return null;
@@ -75,7 +78,7 @@ export const getTenantContext = cache(async (slug: string): Promise<TenantContex
   if (!m || m.status !== "active" || !a?.is_member) return null;
 
   const role = (Array.isArray(m.roles) ? m.roles[0] : m.roles) as { key: string; name: string; rank: number };
-  const ind = (Array.isArray(t.industry_templates) ? t.industry_templates[0] : t.industry_templates) as { name: string } | null;
+  const ind = (Array.isArray(t.industry_templates) ? t.industry_templates[0] : t.industry_templates) as { name: string; config: IndustryConfig | null } | null;
   const br = (Array.isArray(t.tenant_branding) ? t.tenant_branding[0] : t.tenant_branding) as { primary_color: string; logo_path: string | null } | null;
 
   return {
@@ -88,6 +91,7 @@ export const getTenantContext = cache(async (slug: string): Promise<TenantContex
       isPlatform: !!t.is_platform,
       industryKey: t.industry_key,
       industryName: industryLabel(t.industry_key, t.industry_custom, ind?.name),
+      industryConfig: (ind?.config ?? {}) as IndustryConfig,
       contactPhone: t.contact_phone,
       contactEmail: t.contact_email,
       primaryColor: br?.primary_color ?? "#171717",

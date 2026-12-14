@@ -224,8 +224,9 @@ create table if not exists public.appointments (
   updated_at       timestamptz not null default now(),
   unique (tenant_id, id),
   check (starts_at < ends_at and ends_at <= block_end),
-  foreign key (tenant_id, customer_id) references public.customers(tenant_id, id),
-  foreign key (tenant_id, staff_id)    references public.staff_members(tenant_id, id)
+  -- 延到交易結束才檢查：整家商家刪除時（串聯刪除）順序不影響；平常一樣不能刪掉有預約的顧客、人員
+  foreign key (tenant_id, customer_id) references public.customers(tenant_id, id) deferrable initially deferred,
+  foreign key (tenant_id, staff_id)    references public.staff_members(tenant_id, id) deferrable initially deferred
 );
 create unique index if not exists appointments_idem on public.appointments(tenant_id, idempotency_key) where idempotency_key is not null;
 create index if not exists appointments_day on public.appointments(tenant_id, starts_at);
@@ -263,7 +264,7 @@ create table if not exists public.appointment_resources (
   resource_id    uuid not null,
   primary key (appointment_id, resource_id),
   foreign key (tenant_id, appointment_id) references public.appointments(tenant_id, id) on delete cascade,
-  foreign key (tenant_id, resource_id)    references public.booking_resources(tenant_id, id)
+  foreign key (tenant_id, resource_id)    references public.booking_resources(tenant_id, id) deferrable initially deferred
 );
 
 -- 預約紀錄（只新增）：建立、改期、確認、取消；誰做的、從哪裡

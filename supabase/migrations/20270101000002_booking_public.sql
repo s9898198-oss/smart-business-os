@@ -83,18 +83,20 @@ revoke execute on function public._booking_notify(uuid, text) from anon, authent
 -- ---------------------------------------------------------------------
 -- 公開：預約頁資料（開頁次數＋1）
 -- ---------------------------------------------------------------------
-create or replace function public.public_booking_info(p_code text)
+drop function if exists public.public_booking_info(text);
+-- p_count：只有第一次開頁算一次（顧客在頁面裡選服務、換日期不重複計算）
+create or replace function public.public_booking_info(p_code text, p_count boolean default true)
 returns jsonb language plpgsql volatile security definer set search_path = public as $$
 declare l public.booking_links; v jsonb;
 begin
   l := public._booking_link(p_code);
   if l.id is null then return null; end if;
-  update public.booking_links set opens = opens + 1 where id = l.id;
+  if p_count then update public.booking_links set opens = opens + 1 where id = l.id; end if;
   select jsonb_build_object(
     'tenant', jsonb_build_object('name', t.name, 'address', bs.address, 'rules', bs.rules_text, 'timezone', t.timezone),
     'settings', jsonb_build_object('max_days_ahead', bs.max_days_ahead, 'min_notice_min', bs.min_notice_min,
                                    'change_cutoff_hours', bs.change_cutoff_hours, 'requires_confirm', bs.online_requires_confirm),
-    'link', jsonb_build_object('label', l.label, 'channel', l.channel, 'content_title', l.content_title, 'service_ids', to_jsonb(l.service_ids), 'staff_id', l.staff_id),
+    'link', jsonb_build_object('channel', l.channel, 'content_title', l.content_title, 'service_ids', to_jsonb(l.service_ids), 'staff_id', l.staff_id),
     'services', coalesce((select jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name, 'category', s.category, 'description', s.description,
         'duration_min', s.duration_min, 'buffer_min', s.buffer_min, 'price', s.price, 'is_addon', s.is_addon) order by s.is_addon, s.sort_order, s.name)
       from public.booking_services s where s.tenant_id = l.tenant_id and s.status = 'active' and s.online), '[]'::jsonb),
@@ -221,6 +223,25 @@ begin
   return v;
 end $$;
 
+-- 公開：改期時查空檔（用權杖，不需要原本的連結；排除自己這筆）
+create or replace function public.public_manage_slots(p_token text, p_day date, p_staff uuid default null)
+returns table (staff_id uuid, staff_name text, starts_at timestamptz, ends_at timestamptz)
+language plpgsql stable security definer set search_path = public as $$
+declare a public.appointments; bs record; v_items uuid[]; v_today date;
+begin
+  a := public._booking_by_token(p_token);
+  if a.id is null or a.status not in ('pending','booked') then return; end if;
+  select b.*, t.timezone into bs from public.booking_settings b join public.tenants t on t.id = b.tenant_id where b.tenant_id = a.tenant_id;
+  v_today := (now() at time zone bs.timezone)::date;
+  if p_day < v_today or p_day > v_today + bs.max_days_ahead then return; end if;
+  select array_agg(service_id) into v_items from public.appointment_items where appointment_id = a.id and service_id is not null;
+  return query
+    select s.staff_id, sm.display_name, s.starts_at, s.ends_at
+    from public._booking_slots(a.tenant_id, p_day, v_items, p_staff, a.id, now() + make_interval(mins => bs.min_notice_min)) s
+    join public.staff_members sm on sm.id = s.staff_id and sm.accepts_online
+    order by s.starts_at, sm.sort_order;
+end $$;
+
 create or replace function public._booking_public_guard(a public.appointments)
 returns void language plpgsql stable security definer set search_path = public as $$
 declare v_cut int;
@@ -315,9 +336,9 @@ grant update (label, channel, campaign, content_title, content_url, service_ids,
 grant select on public.booking_notifications to authenticated;
 grant update (read_at) on public.booking_notifications to authenticated;
 
-revoke execute on function public.public_booking_info(text), public.public_booking_slots(text, date, uuid[], uuid),
+revoke execute on function public.public_booking_info(text, boolean), public.public_manage_slots(text, date, uuid), public.public_booking_slots(text, date, uuid[], uuid),
   public.public_book(text, text, text, text, uuid[], uuid, timestamptz, text, text), public.public_appointment(text),
   public.public_cancel(text), public.public_reschedule(text, timestamptz, uuid) from public;
-grant execute on function public.public_booking_info(text), public.public_booking_slots(text, date, uuid[], uuid),
+grant execute on function public.public_booking_info(text, boolean), public.public_manage_slots(text, date, uuid), public.public_booking_slots(text, date, uuid[], uuid),
   public.public_book(text, text, text, text, uuid[], uuid, timestamptz, text, text), public.public_appointment(text),
   public.public_cancel(text), public.public_reschedule(text, timestamptz, uuid) to anon, authenticated, service_role;
