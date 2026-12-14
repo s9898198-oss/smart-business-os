@@ -15,6 +15,14 @@ const LOCKED_PITCH: Record<string, string> = {
   ai_chat: "即時回覆顧客詢問，減少等待時間，提升服務效益。",
 };
 
+/**
+ * 「未開通」清單的對外名稱：預約管理＋線上預約頁對還沒開通的商家是同一個賣點，
+ * 維持原本的「線上預約」一項（業主 12/14 驗收：非美業舊店的未開通清單不要變）。功能目錄裡的名稱不受影響。
+ */
+const LOCKED_LABEL: Record<string, string> = { booking: "線上預約" };
+/** 要先有另一個功能才有意義的子功能：主功能還沒開通時，不在未開通清單另列一項 */
+const LOCKED_UNDER: Record<string, string> = { booking_page: "booking" };
+
 /** 依「商家授權 × 角色權限」組出選單。伺服器端仍會再檢查一次，選單只是體驗。 */
 export function buildTenantNav(ctx: TenantContext, opts: { solo?: boolean } = {}) {
   const base = `/app/${ctx.tenant.slug}`;
@@ -28,7 +36,8 @@ export function buildTenantNav(ctx: TenantContext, opts: { solo?: boolean } = {}
   const locked = isOwnerish
     ? ctx.modules
         .filter((m) => !usable.includes(m) && !expired.includes(m) && m.dev_status !== "retired" && !PLATFORM_ONLY.has(m.key))
-        .map((m) => ({ label: m.name, note: LOCKED_PITCH[m.key] ?? m.description ?? "" }))
+        .filter((m) => !LOCKED_UNDER[m.key] || usable.some((u) => u.key === LOCKED_UNDER[m.key]))
+        .map((m) => ({ label: LOCKED_LABEL[m.key] ?? m.name, note: LOCKED_PITCH[m.key] ?? m.description ?? "" }))
     : [];
 
   const home: NavItem = { href: base, label: "今日總覽", icon: "home", exact: true };

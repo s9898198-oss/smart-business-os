@@ -43,7 +43,8 @@ export async function publicCancel(_: FormResult, form: FormData): Promise<FormR
   if (error) return { ok: false, message: zh(error.message) };
   try { await mailFor(token); } catch (e) { console.error("[booking] 寄信失敗", e); }
   revalidatePath(`/b/m/${token}`);
-  return { ok: true, message: "已取消預約，時段已釋出" };
+  // 換成乾淨的網址：拿掉上一個動作（?new、?moved）留下的提示，畫面只依目前狀態顯示「已取消」
+  redirect(`/b/m/${token}?cancelled=1`);
 }
 
 export async function publicReschedule(_: FormResult, form: FormData): Promise<FormResult> {
