@@ -39,9 +39,14 @@ export async function readMeta(token: string, opts: { since?: Record<string, str
     // 初次同步與離線較久的商家保留原有範圍。手動補抓只會把 IG 的起點提早。
     const since = watermark !== null && recheckFrom !== undefined ? Math.min(watermark, recheckFrom) : watermark;
     const seen = new Set<string>();
-    for (const folder of platform === "instagram" ? IG_FOLDERS : [null]) {
+    const manualIg = recheckFrom !== undefined;
+    const folders = manualIg ? [...IG_FOLDERS, "inbox", "page_done"] : platform === "instagram" ? IG_FOLDERS : [null];
+    const windowIds = new Set<string>();
+    const folderCounts: string[] = [];
+    for (const folder of folders) {
       let after: string | undefined;
       let pages = 0;
+      let received = 0;
       try {
         for (; pages < MAX_PAGES; pages++) {
           const params: Record<string, string> = { platform: param, limit: String(PAGE_SIZE), fields: `id,updated_time,participants,messages.limit(${MSG_SIZE}){id,from,message,created_time}` };
@@ -49,6 +54,7 @@ export async function readMeta(token: string, opts: { since?: Record<string, str
           if (after) params.after = after;
           const page = await get(fetcher, token, version, "me/conversations", params);
           const conversations = (page.data ?? []) as Conv[];
+          received += conversations.length;
           let outsideWindow = 0;
           for (const c of conversations) {
             if (since !== null && c.updated_time && new Date(c.updated_time).getTime() < since) {
@@ -56,10 +62,11 @@ export async function readMeta(token: string, opts: { since?: Record<string, str
               if (recheckFrom === undefined) break;
               continue;
             }
+            if (manualIg) windowIds.add(c.id);
             if (seen.has(c.id)) continue;
-            seen.add(c.id);
             const other = (c.participants?.data ?? []).find((p) => !mine.has(String(p.id)));
             if (!other?.id) continue;
+            seen.add(c.id);
             threads.push({
               platform, contactExternalId: String(other.id), contactName: other.name ?? other.username ?? "", conversationId: c.id,
               messages: (c.messages?.data ?? []).filter((m) => m.id && m.created_time).map((m) => ({
@@ -73,11 +80,17 @@ export async function readMeta(token: string, opts: { since?: Record<string, str
           if (stop || !after || !paging?.next) break;
         }
         if (pages >= MAX_PAGES) capped.push(platform);
+        if (manualIg) folderCounts.push(`${folder ?? "預設"} ${received}`);
       } catch (e) {
         const msg = `${platform === "facebook" ? "FB" : "IG"}${folder ? `「${folder}」資料夾` : ""}：${e instanceof Error ? e.message : String(e)}`;
         // 跟均祐企業一樣：額外資料夾（IG 的 other）查不到只記下來，不讓整個平台算失敗
         (folder ? notes : errors).push(msg);
       }
+    }
+    if (manualIg) {
+      const { username } = (me.instagram_business_account ?? {}) as { username?: string };
+      const source = username && /^[A-Za-z0-9._]{1,30}$/.test(username) ? `@${username}` : "帳號名稱未提供";
+      notes.push(`IG 補抓來源 ${source}。各資料夾回傳筆數（可重複）：${folderCounts.join("、")}。範圍內共 ${windowIds.size} 串，缺少對方資料而略過 ${windowIds.size - seen.size} 串`);
     }
   }
   return { threads, capped, errors, notes };
