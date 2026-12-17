@@ -61,6 +61,33 @@ describe("新增支出", () => {
   });
 });
 
+describe("修改支出（業主 12/17：輸入錯了要能改）", () => {
+  it("日期、歸屬、備註、狀態可以直接改；金額不能直接改，要作廢舊的換成正確一筆，當月只算新的", async () => {
+    const m = "2027-03-01";
+    const { data: id } = await add(ownerA, tA, { p_vendor: "打錯的", p_paid_on: "2027-03-05", p_amount: 9999900 });
+    // 直接改：日期、備註、歸屬
+    const { data: upd, error: e1 } = await ownerA.from("company_expenses").update({ paid_on: "2027-03-06", note: "改備註", allocation: "case", order_id: orderA }).eq("id", id as string).select("paid_on, note, allocation");
+    expect(e1).toBeNull();
+    expect(upd).toEqual([{ paid_on: "2027-03-06", note: "改備註", allocation: "case" }]);
+    // 金額、廠商不能直接改（明細要等於總額，只能透過新增支出）
+    expect((await ownerA.from("company_expenses").update({ amount: 100 }).eq("id", id as string)).error).not.toBeNull();
+    expect((await ownerA.from("company_expenses").update({ vendor: "x" }).eq("id", id as string)).error).not.toBeNull();
+    // 更正：作廢舊的（備註標已更正）＋記正確的一筆
+    expect((await ownerA.from("company_expenses").update({ status: "void", note: "已更正：改備註" }).eq("id", id as string).neq("status", "void").select("id")).data).toHaveLength(1);
+    expect((await add(ownerA, tA, { p_vendor: "正確的", p_paid_on: "2027-03-06", p_amount: 99900 })).error).toBeNull();
+    expect((await ownerA.rpc("monthly_pnl", { p_tenant: tA, p_month: m })).data![0]).toMatchObject({ company: 99900 });
+    // 已作廢的不會被再作廢一次（重複送出不會出錯帳）
+    expect((await ownerA.from("company_expenses").update({ status: "void" }).eq("id", id as string).neq("status", "void").select("id")).data).toHaveLength(0);
+  });
+
+  it("員工、別家改不了", async () => {
+    const { data: id } = await add(ownerA, tA, { p_paid_on: "2027-03-07", p_amount: 50000 });
+    expect((await staffA.from("company_expenses").update({ note: "x" }).eq("id", id as string).select("id")).data ?? []).toEqual([]);
+    expect((await ownerB.from("company_expenses").update({ status: "void" }).eq("id", id as string).select("id")).data ?? []).toEqual([]);
+    expect((await admin.from("company_expenses").select("status, note").eq("id", id as string).single()).data).toEqual({ status: "paid", note: "" });
+  });
+});
+
 describe("權限", () => {
   it("員工、別家都看不到公司費用；也不能直接塞資料（只能透過新增支出）", async () => {
     expect((await staffA.from("company_expenses").select("id").eq("tenant_id", tA)).data).toEqual([]);

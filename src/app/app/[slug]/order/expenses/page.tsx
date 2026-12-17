@@ -7,10 +7,11 @@ import { ActionForm, L } from "@/components/ui/action-form";
 import { formatMoney, moneyInputValue } from "@/lib/pricing";
 import { allocateShared, nextCharge } from "@/lib/finance/allocate";
 import { chargeSubscription, saveSubscription, setExpense } from "./actions";
-import { ALLOC, ExpenseForm, KIND } from "./expense-form";
+import { ALLOC, EditExpenseForm, ExpenseForm, KIND } from "./expense-form";
+import { CORRECTED } from "../labels";
 
 
-export default async function ExpensesPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ month?: string }> }) {
+export default async function ExpensesPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ month?: string; edit?: string }> }) {
   const { slug } = await params;
   const sp = await searchParams;
   const gate = await moduleGate(slug, "order");
@@ -37,6 +38,7 @@ export default async function ExpensesPage({ params, searchParams }: { params: P
   const real = live.filter((e) => e.kind !== "topup");
   const sum = (xs: { amount: number }[]) => xs.reduce((a, x) => a + x.amount, 0);
   const orderName = new Map((orders ?? []).map((o) => { const c = (Array.isArray(o.customers) ? o.customers[0] : o.customers) as { name: string } | null; return [o.id, `${c?.name ?? ""}・${o.title || o.code}`]; }));
+  const orderOptions = (orders ?? []).map((o) => ({ id: o.id, name: orderName.get(o.id) ?? "" }));
   // 多案共用：只攤已付、不是假設金額的
   const shared = allocateShared(real.filter((e) => e.allocation === "shared" && !e.assumed).map((e) => ({ id: e.id, amount: e.amount, paid_on: e.paid_on })), orders ?? []);
   const sharedBy = new Map<string, typeof shared.rows>();
@@ -66,24 +68,35 @@ export default async function ExpensesPage({ params, searchParams }: { params: P
             <ul className="m-0 p-0 list-none">
               {list.map((e) => {
                 const items = [...(e.company_expense_items ?? [])].sort((a, b) => a.sort_order - b.sort_order);
+                const corrected = e.status === "void" && e.note.startsWith(CORRECTED);
+                const note = corrected ? e.note.slice(CORRECTED.length) : e.note;
                 return (
-                  <li key={e.id} className="grid gap-2 px-5 md:px-6 py-3.5 border-b border-border last:border-b-0 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
+                  <li key={e.id} id={`exp-${e.id}`} className="scroll-mt-20 grid gap-2 px-5 md:px-6 py-3.5 border-b border-border last:border-b-0 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
                     <span className="flex flex-col gap-0.5 min-w-0">
                       <span className={`font-medium ${e.status === "void" ? "line-through text-muted-foreground" : ""}`}>{e.vendor || KIND[e.kind]}<span className="font-normal text-muted-foreground">・{KIND[e.kind]}・{formatDate(e.paid_on)}</span></span>
                       <span className="text-[13px] text-muted-foreground">
                         {e.allocation === "case" ? `歸 ${orderName.get(e.order_id!) ?? "案件"}` : ALLOC[e.allocation]}
                         {items.length ? `・${items.map((i) => `${i.label} ${formatMoney(i.amount)}`).join("＋")}` : ""}
-                        {e.note ? `・${e.note}` : ""}{e.legacy_ref ? "・從均祐企業搬過來" : ""}
+                        {note ? `・${note}` : ""}{e.legacy_ref ? "・從均祐企業搬過來" : ""}
                       </span>
                       {sharedBy.get(e.id)?.length ? <span className="text-[12px] text-muted-foreground">攤到：{sharedBy.get(e.id)!.map((r) => `${orderName.get(r.orderId)} ${formatMoney(r.amount)}（${r.days}/${r.totalDays} 天${r.provisional ? "，暫定" : ""}）`).join("、")}</span> : null}
                       {shared.unallocated.some((u) => u.id === e.id) ? <span className="text-[12px] text-warn">這個月沒有服務中的案件，留在公司費用，不攤</span> : null}
                     </span>
                     <span className="flex flex-wrap items-center gap-2 md:justify-end">
                       <span className="tabular-nums font-semibold">{formatMoney(e.amount)}</span>
-                      {e.status === "expected" ? <Status kind="warn">預計扣款{e.assumed ? "（金額是假設）" : ""}</Status> : e.status === "void" ? <Status kind="muted">已作廢</Status> : null}
+                      {e.status === "expected" ? <Status kind="warn">預計扣款{e.assumed ? "（金額是假設）" : ""}</Status> : e.status === "void" ? <Status kind="muted">{corrected ? "已更正" : "已作廢"}</Status> : null}
                       {e.status === "expected" ? <ActionForm action={setExpense} hidden={{ slug, id: e.id, op: "paid" }} submit="已扣款" kind="ghost" /> : null}
                       {e.status !== "void" ? <ActionForm action={setExpense} hidden={{ slug, id: e.id, op: "void" }} submit="作廢" kind="ghost" /> : null}
                     </span>
+                    {e.status !== "void" ? (
+                      <details open={sp.edit === e.id} className="md:col-span-2 text-[14px]">
+                        <summary className="cursor-pointer text-muted-foreground underline underline-offset-4 w-fit">修改</summary>
+                        <div className="mt-3">
+                          <EditExpenseForm slug={slug} orders={orderOptions}
+                            e={{ id: e.id, kind: e.kind, vendor: e.vendor, paid_on: e.paid_on, amount: e.amount, status: e.status, allocation: e.allocation, order_id: e.order_id, note: e.note, vendorCut: items.some((i) => i.label === "實際媒體費") }} />
+                        </div>
+                      </details>
+                    ) : null}
                   </li>
                 );
               })}
@@ -94,7 +107,7 @@ export default async function ExpensesPage({ params, searchParams }: { params: P
 
       <Section title="新增支出" id="new-expense">
         <Panel className="px-5 md:px-6 py-4">
-          <ExpenseForm slug={slug} today={today} orders={(orders ?? []).map((o) => ({ id: o.id, name: orderName.get(o.id) ?? "" }))} />
+          <ExpenseForm slug={slug} today={today} orders={orderOptions} />
         </Panel>
       </Section>
 
