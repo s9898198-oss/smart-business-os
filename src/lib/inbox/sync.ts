@@ -22,7 +22,7 @@ export async function metaEnabled(admin: SupabaseClient, tenantId: string): Prom
   return META_PLATFORMS.filter((p) => (data ?? []).some((r) => r.provider === p && r.sync_enabled));
 }
 
-export async function syncMeta(admin: SupabaseClient, tenantId: string, fetcher?: MetaFetch): Promise<{ ok: boolean; skipped?: boolean; message?: string; error?: string }> {
+export async function syncMeta(admin: SupabaseClient, tenantId: string, fetcher?: MetaFetch, mode: "incremental" | "manual" = "incremental"): Promise<{ ok: boolean; skipped?: boolean; message?: string; error?: string }> {
   const { token } = inboxConfig();
   const on = await metaEnabled(admin, tenantId);
   // FB、IG 都暫停：不打 Meta 的 API，也不留同步紀錄
@@ -38,7 +38,8 @@ export async function syncMeta(admin: SupabaseClient, tenantId: string, fetcher?
     return { ok: false, error: "伺服器還沒設定 META_PAGE_TOKEN" };
   }
   try {
-    const r = await readMeta(token, { since, fetcher, platforms: on });
+    const instagramRecheckFrom = mode === "manual" ? Date.parse(started) - 24 * 60 * 60_000 : undefined;
+    const r = await readMeta(token, { since, fetcher, platforms: on, instagramRecheckFrom });
     const out: string[] = [];
     for (const p of on) {
       const label = p === "facebook" ? "FB" : "IG";
@@ -50,7 +51,8 @@ export async function syncMeta(admin: SupabaseClient, tenantId: string, fetcher?
         tenant_id: tenantId, source: "meta", platform: p, started_at: started, finished_at: new Date().toISOString(),
         ok: !err, threads: saved.threads, messages_read: saved.read, messages_added: saved.added, error: err.slice(0, 1000), note: clean(note).slice(0, 1000),
       });
-      out.push(`${label} ${err ? `失敗：${err}` : `${saved.threads} 串、新增 ${saved.added} 則`}`);
+      const partial = mode === "manual" && note ? `（${clean(note)}）` : "";
+      out.push(`${label} ${err ? `失敗：${err}` : `${saved.threads} 串、新增 ${saved.added} 則${partial}`}`);
     }
     return { ok: !r.errors.length, message: out.join("；") };
   } catch (e) {
