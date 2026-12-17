@@ -26,7 +26,7 @@ export async function syncInboxNow(_: FormResult, form: FormData): Promise<FormR
   if (!r.ok) return { ok: false, message: r.message };
   const cfg = inboxConfig();
   if (!cfg.tenantSlug || cfg.tenantSlug !== r.ctx.tenant.slug) return { ok: false, message: "這家商家沒有設定粉專訊息讀取（伺服器設定 INBOX_SYNC_TENANT_SLUG）" };
-  const res = await syncMeta(createAdminClient(), r.ctx.tenant.id);
+  const res = await syncMeta(createAdminClient(), r.ctx.tenant.id, undefined, "manual");
   if (res.skipped) return { ok: false, message: "FB、IG 都暫停同步了，先在上面打開要同步的平台" };
   await audit(r.ctx, "inbox.sync", `同步粉專訊息（只讀）${res.ok ? res.message : res.error}`);
   refresh(slug);
