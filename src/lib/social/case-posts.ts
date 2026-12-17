@@ -6,7 +6,7 @@ import { caseAlert, postTarget, type CaseAlert } from "./alerts";
  * 資料就是社群排程同步回來的那一份，這裡只讀、只整理，不會建立或重排貼文。
  * 用登入者的連線讀：沒開社群行銷或沒有權限時 RLS 讀不到，自然是空的。
  */
-export type CaseTarget = { account_id: string; result: string; error: string; platform_url: string };
+export type CaseTarget = { account_id: string; result: string; error: string; platform_url: string; last_synced_at?: string | null; social_post_retries?: { id: string; created_at: string }[] };
 export type CasePost = { id: string; provider: string; caption: string; scheduled_at: string | null; status: string; missing_since: string | null; targets: CaseTarget[]; overdue?: boolean };
 export type CaseAccount = { id: string; username: string; platform: string; provider: string; order_id: string | null };
 export type CaseOrder = { id: string; service_end_on: string | null; due_on: string | null; deliverables: { label: string; target_qty: number }[] };
@@ -36,7 +36,8 @@ export function buildCaseSocial(order: CaseOrder, accounts: CaseAccount[], rows:
     const p = Array.isArray(r.social_posts) ? r.social_posts[0] : r.social_posts;
     if (!p) continue;
     const cur = byPost.get(p.id) ?? { ...p, targets: [] };
-    cur.targets.push({ account_id: r.account_id, result: r.result, error: r.error, platform_url: r.platform_url });
+    cur.targets.push({ account_id: r.account_id, result: r.result, error: r.error, platform_url: r.platform_url,
+      last_synced_at: r.last_synced_at, social_post_retries: r.social_post_retries });
     byPost.set(p.id, cur);
   }
   const t = now.getTime();
@@ -63,7 +64,7 @@ export async function loadCaseSocial(supabase: SupabaseClient, tenantId: string,
   const ids = accounts.map((a) => a.id);
   for (let i = 0; i < ids.length; i += 100) {
     const { data } = await supabase.from("social_post_targets")
-      .select("account_id, result, error, platform_url, social_posts(id, provider, caption, scheduled_at, status, missing_since)")
+      .select("account_id, result, error, platform_url, last_synced_at, social_post_retries(id, created_at), social_posts(id, provider, caption, scheduled_at, status, missing_since)")
       .eq("tenant_id", tenantId).in("account_id", ids.slice(i, i + 100)).limit(5000);
     rows.push(...((data ?? []) as unknown as TargetRow[]));
   }

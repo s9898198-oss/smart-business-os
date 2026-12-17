@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { RemoteSnapshot } from "./providers";
+import { foldRetries, type RetryAttempt } from "./retry";
 
 const chunks = <T,>(xs: T[], n = 500): T[][] => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
 
@@ -11,6 +12,17 @@ const chunks = <T,>(xs: T[], n = 500): T[][] => Array.from({ length: Math.ceil(x
 export async function saveSnapshot(admin: SupabaseClient, tenantId: string, provider: "postforme" | "buffer", snap: RemoteSnapshot, cutoff: string): Promise<void> {
   const now = new Date().toISOString();
   const must = <T,>(r: { data: T | null; error: { message: string } | null }): T => { if (r.error) throw new Error(r.error.message); return r.data as T; };
+
+  if (provider === "postforme") {
+    const attempts: RetryAttempt[] = [];
+    for (let offset = 0; ; offset += 500) {
+      const page = must(await admin.from("social_post_retries").select("id, created_at, original_external_id, account_external_id, remote_id")
+        .eq("tenant_id", tenantId).order("created_at").order("id").range(offset, offset + 499));
+      attempts.push(...page);
+      if (page.length < 500) break;
+    }
+    snap = { ...snap, posts: foldRetries(snap.posts, attempts) };
+  }
 
   // 帳號：平台列出的＋貼文指到但平台沒列出的（先建一筆「狀態不明」）
   const listed = new Map(snap.accounts.map((a) => [a.externalId, a]));
