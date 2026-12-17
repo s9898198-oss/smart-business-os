@@ -11,6 +11,7 @@ import { addCost, addDeliveryItem, addPayment, cancelOrder, saveDeliverable, set
 import { DAY_MODE, ORDER_STATUS, PAYMENT_KIND, PAYMENT_METHOD, PAYMENT_STATUS, dueLabel } from "../labels";
 import { loadCaseSocial } from "@/lib/social/case-posts";
 import { PostRow } from "../../social/post-row";
+import { socialConfig } from "@/lib/social/sync";
 import { customerWord } from "@/lib/industry/layout";
 
 const DELIVERY_KIND_LABEL: Record<string, string> = { video: "短影音", post: "圖文", other: "其他" };
@@ -42,6 +43,10 @@ export default async function CasePage({ params }: { params: Promise<{ slug: str
   // 社群發布狀況：這個案件綁定帳號的貼文（社群排程同步回來的，只讀）
   const social = (await loadCaseSocial(supabase, ctx.tenant.id, [{ id, service_end_on: o.service_end_on, due_on: o.due_on, deliverables: deliverables ?? [] }])).get(id) ?? null;
   const canSocial = ctx.activeModules.has("social") && ctx.permissions.has("module.social");
+  const cfg = socialConfig();
+  const { data: retrySettings } = social && canSocial && ctx.permissions.has("settings.manage") && cfg.tenantSlug === slug && cfg.keys.postforme
+    ? await supabase.from("social_provider_settings").select("sync_enabled").eq("tenant_id", ctx.tenant.id).eq("provider", "postforme").maybeSingle()
+    : { data: null };
   const { data: lastSync } = social
     ? await supabase.from("social_sync_runs").select("finished_at, started_at").eq("tenant_id", ctx.tenant.id).eq("ok", true).order("started_at", { ascending: false }).limit(1).maybeSingle()
     : { data: null };
@@ -187,11 +192,11 @@ export default async function CasePage({ params }: { params: Promise<{ slug: str
             {social.past.length ? (
               <>
                 <h3 className="m-0 px-5 md:px-6 pt-4 pb-1 text-[13px] font-semibold text-muted-foreground">已發布與之前的{social.past.length > 20 ? `（最新 20 篇，共 ${social.past.length} 篇）` : ""}</h3>
-                <ul className="m-0 p-0 list-none">{social.past.slice(0, 20).map((p) => <PostRow key={p.id} p={p} targets={p.targets} accName={socialName} serviceEnd={o.service_end_on} />)}</ul>
+                <ul className="m-0 p-0 list-none">{social.past.slice(0, 20).map((p) => <PostRow key={p.id} p={p} targets={p.targets} accName={socialName} serviceEnd={o.service_end_on} retrySlug={retrySettings?.sync_enabled ? slug : undefined} />)}</ul>
               </>
             ) : null}
           </Panel>
-          <p className="m-0 mt-2 px-5 md:px-0 text-[13px] text-muted-foreground">這裡只讀，不會建立或重排貼文。要重排請到 Post for Me 或 Buffer 原本的地方操作。<Link href={`/app/${slug}/social`} className="underline underline-offset-4">到社群排程</Link></p>
+          <p className="m-0 mt-2 px-5 md:px-0 text-[13px] text-muted-foreground">發布結果隨平台同步更新。<Link href={`/app/${slug}/social`} className="underline underline-offset-4">到社群排程</Link></p>
         </Section>
       ) : canSocial ? (
         <Section title="社群發布">

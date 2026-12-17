@@ -10,14 +10,15 @@ import { caseAlert, postTarget, taipeiDay } from "@/lib/social/alerts";
 import { PROVIDERS, socialConfig, syncEnabled } from "@/lib/social/sync";
 import { linkAccount, setProviderSync, syncNow } from "./actions";
 import { PROVIDER, PostRow } from "./post-row";
+import type { CaseTarget } from "@/lib/social/case-posts";
 
 type Acc = { id: string; provider: string; platform: string; username: string; status: string; order_id: string | null; missing_since: string | null; last_synced_at: string | null };
-type Post = { id: string; provider: string; caption: string; scheduled_at: string | null; status: string; missing_since: string | null; social_post_targets: { account_id: string; result: string; error: string; platform_url: string }[] };
+type Post = { id: string; provider: string; caption: string; scheduled_at: string | null; status: string; missing_since: string | null; social_post_targets: CaseTarget[] };
 
 export default async function SocialPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const gate = await moduleGate(slug, "social");
-  const header = <div className="px-5 md:px-0"><PageHeader eyebrow={gate.ctx.tenant.name} title="社群排程" description="從 Post for Me、Buffer 讀回帳號、排程與每個帳號的發布結果。這裡只讀，不會建立或重排貼文，真正發文仍由原本的排程執行。"
+  const header = <div className="px-5 md:px-0"><PageHeader eyebrow={gate.ctx.tenant.name} title="社群排程" description="查看各帳號的排程與發布結果。Post for Me 發布失敗時，可針對該帳號重新發布。"
     actions={gate.ok ? <Link href={`/app/${slug}/social/works`} className="inline-flex items-center h-10 px-4 rounded-[12px] border border-border bg-surface text-[14px] font-semibold hover:bg-hover">作品檔案</Link> : undefined} /></div>;
   if (!gate.ok) return (<>{header}<Panel><EmptyState title={gate.title} body={gate.body} /></Panel></>);
   const { ctx } = gate;
@@ -38,7 +39,7 @@ export default async function SocialPage({ params }: { params: Promise<{ slug: s
   const lastOkRun = (p: string) => supabase.from("social_sync_runs").select("provider, started_at, finished_at").eq("tenant_id", ctx.tenant.id).eq("provider", p).eq("ok", true).order("started_at", { ascending: false }).limit(1).maybeSingle();
   const [{ data: accounts }, { data: posts }, { data: runs }, { data: orders }, ...okRuns] = await Promise.all([
     supabase.from("social_accounts").select("id, provider, platform, username, status, order_id, missing_since, last_synced_at").eq("tenant_id", ctx.tenant.id).order("provider").order("username"),
-    supabase.from("social_posts").select("id, provider, caption, scheduled_at, status, missing_since, social_post_targets(account_id, result, error, platform_url)").eq("tenant_id", ctx.tenant.id).order("scheduled_at", { ascending: true }).limit(3000),
+    supabase.from("social_posts").select("id, provider, caption, scheduled_at, status, missing_since, social_post_targets(account_id, result, error, platform_url, last_synced_at, social_post_retries(id, created_at))").eq("tenant_id", ctx.tenant.id).order("scheduled_at", { ascending: true }).limit(3000),
     supabase.from("social_sync_runs").select("provider, started_at, finished_at, ok, error, accounts, posts").eq("tenant_id", ctx.tenant.id).order("started_at", { ascending: false }).limit(20),
     supabase.from("orders").select("id, title, code, due_on, service_end_on, status, delivered_at, customers!orders_tenant_id_customer_id_fkey(name), order_deliverables(label, target_qty)").eq("tenant_id", ctx.tenant.id).neq("status", "cancelled").order("signed_on", { ascending: false }).limit(300),
     ...PROVIDERS.map(lastOkRun),
@@ -133,7 +134,7 @@ export default async function SocialPage({ params }: { params: Promise<{ slug: s
             </ul>
           )}
         </Panel>
-        {warnings.length ? <p className="m-0 mt-2 px-5 md:px-0 text-[13px] text-muted-foreground">要重排請到 Post for Me 或 Buffer 原本的地方操作，下次同步就會更新這裡。</p> : null}
+        {warnings.length ? <p className="m-0 mt-2 px-5 md:px-0 text-[13px] text-muted-foreground">要調整排程時間，請到原發布平台修改。下次同步會顯示更新。</p> : null}
       </Section>
 
       <Section title="帳號" aside="選對應的案件">
@@ -178,7 +179,8 @@ export default async function SocialPage({ params }: { params: Promise<{ slug: s
       {problems.length ? (
         <Section title="需要注意的貼文" aside="失敗、部分失敗、待核對、平台上找不到">
           <Panel>
-            <ul className="m-0 p-0 list-none">{problems.map((p) => <PostRow key={p.id} p={p} targets={p.social_post_targets} accName={accName} />)}</ul>
+            <ul className="m-0 p-0 list-none">{problems.map((p) => <PostRow key={p.id} p={p} targets={p.social_post_targets} accName={accName}
+              retrySlug={canSwitch && cfg.tenantSlug === slug && cfg.keys.postforme && isOn("postforme") ? slug : undefined} />)}</ul>
           </Panel>
         </Section>
       ) : null}
