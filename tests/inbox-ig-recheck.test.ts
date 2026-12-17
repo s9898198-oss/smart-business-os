@@ -29,6 +29,25 @@ const fetcher: MetaFetch = async (url) => {
 };
 
 describe("手動補抓 IG", () => {
+  it("其他資料夾可補回參與者不全的對話，來源統計依對話去重", async () => {
+    const event = conversation("example", "2026-12-17T09:11:00Z");
+    const incomplete = { ...event, participants: { data: [{ id: "shop" }] } };
+    const source: MetaFetch = async url => {
+      const { pathname, searchParams } = new URL(url);
+      const folder = searchParams.get("folder");
+      const body = pathname.endsWith("/me")
+        ? { id: "page", instagram_business_account: { id: "shop", username: "example_shop" } }
+        : { data: folder === "page_done" ? [event] : folder ? [] : [incomplete, { ...incomplete, id: "no-contact" }] };
+      return { ok: true, status: 200, json: async () => body };
+    };
+    const result = await readMeta("test", { fetcher: source, since, platforms: ["instagram"], instagramRecheckFrom: previousDay });
+    expect(result.threads.map(t => t.conversationId)).toEqual(["example"]);
+    expect(result.notes.join(" ")).toContain("@example_shop");
+    expect(result.notes.join(" ")).toContain("預設 2、other 0、inbox 0、page_done 1");
+    expect(result.notes.join(" ")).toContain("範圍內共 2 串，缺少對方資料而略過 1 串");
+    expect(result.notes.join(" ")).not.toContain("customer-example");
+  });
+
   it("自動同步維持增量範圍，手動可以找到較早的來訊，資料夾重複只讀一次", async () => {
     const automatic = await readMeta("test", { fetcher, since });
     expect(automatic.threads).toHaveLength(0);
