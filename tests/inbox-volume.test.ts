@@ -107,6 +107,16 @@ describe("訊息統計", () => {
     expect(html).toContain("todo=followup&amp;from=order");
   });
 
+  it("放在粉專訊息頁時，切換期間留在粉專訊息並保留篩選和搜尋", () => {
+    const html = renderToStaticMarkup(createElement(InboxVolumeSection, {
+      volume: { period: "today", facebook: 3, instagram: 1, total: 4 }, slug: "demo", canOrders: false, inboxQuery: { f: "waiting", q: "睫毛" },
+    }));
+    expect(html).toContain(`/app/demo/crm/inbox?f=waiting&amp;q=${encodeURIComponent("睫毛")}&amp;period=month`);
+    expect(html).toContain("/app/demo/crm/inbox?f=waiting\"");
+    expect(html).not.toContain("待收款");
+    expect(html).not.toContain("from=order");
+  });
+
   it("一邊讀取失敗，只顯示另一邊的數字，不把失敗當零或報錯總數", async () => {
     const { db } = fixture(12, null);
     const result = await loadInboxVolume(db, ctx, "all", now);

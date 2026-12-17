@@ -3,7 +3,7 @@ import { after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { moduleGate } from "@/lib/module-gate";
-import { EmptyState, Notice, PageHeader, Panel, Section, StatStrip, Status, Tag, formatDateTime } from "@/components/ui/misc";
+import { EmptyState, Notice, PageHeader, Panel, Section, Status, Tag, formatDateTime } from "@/components/ui/misc";
 import { Input } from "@/components/ui/field";
 import { ActionForm } from "@/components/ui/action-form";
 import { cn } from "@/lib/cn";
@@ -12,13 +12,15 @@ import { setMetaSync, syncInboxNow } from "./actions";
 import { ImportPanel } from "./import-panel";
 import { PLATFORM_LABEL, STAGE_LABEL } from "./labels";
 import { customerWord } from "@/lib/industry/layout";
+import { InboxVolumeSection } from "@/components/inbox-volume";
+import { loadInboxVolume } from "@/lib/inbox/volume";
 
 const FILTERS = [
   ["", "全部"], ["waiting", "客人在等回覆"], ["quoted", "已報價"], ["handoff", "轉真人"],
   ["later", "約好改天"], ["won", "已成交"], ["lost", "已拒絕"], ["stop", "不要再聯絡"],
 ] as const;
 
-export default async function InboxPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ f?: string; q?: string }> }) {
+export default async function InboxPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ f?: string; q?: string; period?: string }> }) {
   const { slug } = await params;
   const sp = await searchParams;
   const gate = await moduleGate(slug, "crm");
@@ -49,6 +51,8 @@ export default async function InboxPage({ params, searchParams }: { params: Prom
 
   const f = FILTERS.some(([k]) => k === sp.f) ? sp.f ?? "" : "";
   const q = (sp.q ?? "").trim().slice(0, 60);
+  // 訊息統計的期間：換篩選或搜尋時一起帶著，不會跳回「今天」
+  const period = typeof sp.period === "string" && /^(today|week|month|all)$/.test(sp.period) ? sp.period : "";
 
   let list = supabase.from("inbox_threads").select("id, platform, contact_name, stage, quoted_at, handoff_at, followed_up, last_message_at, last_direction, last_preview, message_count, customer_id, customers!inbox_threads_tenant_id_customer_id_fkey(name)")
     .eq("tenant_id", t).order("last_message_at", { ascending: false, nullsFirst: false }).limit(200);
@@ -64,9 +68,10 @@ export default async function InboxPage({ params, searchParams }: { params: Prom
     hits = ids.length;
     list = ids.length ? list.or(`contact_name.ilike.${like},id.in.(${ids.slice(0, 150).join(",")})`) : list.ilike("contact_name", like);
   }
-  const head = () => supabase.from("inbox_threads").select("id", { count: "exact", head: true }).eq("tenant_id", t);
-  const [{ data: threads }, all, waiting, quoted, handoff, { data: runs }] = await Promise.all([
-    list, head(), head().eq("last_direction", "in").in("stage", ["open", "later"]), head().not("quoted_at", "is", null), head().not("handoff_at", "is", null),
+  // 業主 12/17：上方原本的「客人在等回覆／已報價／轉真人／全部對話」換成跟報價與案件頁同一塊「訊息統計」
+  const canOrders = ctx.activeModules.has("order") && ctx.permissions.has("module.order");
+  const [{ data: threads }, volume, { data: runs }] = await Promise.all([
+    list, loadInboxVolume(supabase, ctx, sp.period),
     supabase.from("inbox_sync_runs").select("source, platform, started_at, finished_at, ok, error, note, messages_added, threads, messages_read, cutoff").eq("tenant_id", t).order("started_at", { ascending: false }).limit(30),
   ]);
   const latest = (src: string, p: string) => (runs ?? []).find((r) => r.source === src && r.platform === p);
@@ -79,22 +84,19 @@ export default async function InboxPage({ params, searchParams }: { params: Prom
       {igLink ? <div className="px-5 md:px-0"><Notice kind={igLink.status === "connected" ? "ok" : "warn"}>IG @{igLink.account_name} {igLink.status === "connected" ? "已連結，新私訊會即時進來" : "連線失效，請老闆到「串接管理」重新授權"}</Notice></div>
         : !mine ? <div className="px-5 md:px-0"><Notice kind="info">還沒接上 IG 私訊。{ctx.permissions.has("integrations.manage") ? <>到 <Link href={`/app/${slug}/integrations`} className="underline">串接管理</Link> 按「連結 Instagram」就能開始接收。</> : "請老闆到「串接管理」連結 Instagram。"}</Notice></div> : null}
 
-      <StatStrip stats={[
-        { label: "客人在等回覆", value: waiting.count ?? 0, tone: "warn" },
-        { label: "已報價", value: quoted.count ?? 0 },
-        { label: "轉真人", value: handoff.count ?? 0 },
-        { label: "全部對話", value: all.count ?? 0 },
-      ]} />
+      {volume ? <InboxVolumeSection volume={volume} slug={slug} canOrders={canOrders} inboxQuery={Object.fromEntries(Object.entries({ f, q }).filter(([, v]) => v))} /> : null}
 
       <Section title="對話">
         <form className="flex gap-2 px-5 md:px-0 mb-3" action={base}>
           {f ? <input type="hidden" name="f" value={f} /> : null}
+          {period ? <input type="hidden" name="period" value={period} /> : null}
           <Input name="q" defaultValue={q} placeholder="搜尋名字或對話內容" aria-label="搜尋" className="max-w-sm" />
           <button className="h-11 px-4 rounded-[12px] border border-border bg-surface text-[14px] font-semibold hover:bg-hover">搜尋</button>
         </form>
         <div className="flex gap-2 overflow-x-auto px-5 md:px-0 pb-2">
           {FILTERS.map(([k, label]) => {
-            const href = `${base}${k || q ? "?" : ""}${new URLSearchParams({ ...(k ? { f: k } : {}), ...(q ? { q } : {}) })}`;
+            const qs = new URLSearchParams({ ...(k ? { f: k } : {}), ...(q ? { q } : {}), ...(period ? { period } : {}) }).toString();
+            const href = `${base}${qs ? `?${qs}` : ""}`;
             return <Link key={k} href={href} className={cn("inline-flex items-center h-9 px-3.5 rounded-full border text-[13px] whitespace-nowrap", f === k ? "bg-foreground text-on-foreground border-foreground" : "bg-surface border-border hover:bg-hover")}>{label}</Link>;
           })}
         </div>
