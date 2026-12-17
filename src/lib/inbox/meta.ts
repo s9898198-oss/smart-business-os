@@ -42,21 +42,24 @@ export async function readMeta(token: string, opts: { since?: Record<string, str
     const manualIg = recheckFrom !== undefined;
     const folders = manualIg ? [...IG_FOLDERS, "inbox", "page_done"] : platform === "instagram" ? IG_FOLDERS : [null];
     const windowIds = new Set<string>();
+    const missingParty = new Set<string>(), unconfirmedAccount = new Set<string>();
     const folderCounts: string[] = [];
     for (const folder of folders) {
+      const compact = folder === "inbox";
+      const fields = `id,updated_time,participants,messages.limit(${MSG_SIZE}){id,from,message,created_time}`;
       let after: string | undefined;
       let pages = 0;
       let received = 0;
       try {
         for (; pages < MAX_PAGES; pages++) {
-          const params: Record<string, string> = { platform: param, limit: String(PAGE_SIZE), fields: `id,updated_time,participants,messages.limit(${MSG_SIZE}){id,from,message,created_time}` };
+          const params: Record<string, string> = { platform: param, limit: compact ? "5" : String(PAGE_SIZE), fields: compact ? "id,updated_time" : fields };
           if (folder) params.folder = folder;
           if (after) params.after = after;
           const page = await get(fetcher, token, version, "me/conversations", params);
           const conversations = (page.data ?? []) as Conv[];
           received += conversations.length;
           let outsideWindow = 0;
-          for (const c of conversations) {
+          for (let c of conversations) {
             if (since !== null && c.updated_time && new Date(c.updated_time).getTime() < since) {
               outsideWindow++;
               if (recheckFrom === undefined) break;
@@ -64,9 +67,27 @@ export async function readMeta(token: string, opts: { since?: Record<string, str
             }
             if (manualIg) windowIds.add(c.id);
             if (seen.has(c.id)) continue;
+            // 收件匣一次展開多串訊息可能被 Meta 拒絕，只展開尚未讀過、在範圍內的一串。
+            if (compact) {
+              const detail = await get(fetcher, token, version, encodeURIComponent(c.id), { fields });
+              if (detail.id !== c.id) throw new MetaError("收件匣對話明細不完整");
+              c = detail as Conv;
+            }
+            if (compact || folder === "page_done") {
+              const igId = (me.instagram_business_account as { id?: string } | undefined)?.id;
+              if (!igId || !c.participants?.data?.some(p => p.id === igId)) {
+                unconfirmedAccount.add(c.id);
+                continue;
+              }
+            }
             const other = (c.participants?.data ?? []).find((p) => !mine.has(String(p.id)));
-            if (!other?.id) continue;
+            if (!other?.id) {
+              if (manualIg) missingParty.add(c.id);
+              continue;
+            }
             seen.add(c.id);
+            missingParty.delete(c.id);
+            unconfirmedAccount.delete(c.id);
             threads.push({
               platform, contactExternalId: String(other.id), contactName: other.name ?? other.username ?? "", conversationId: c.id,
               messages: (c.messages?.data ?? []).filter((m) => m.id && m.created_time).map((m) => ({
@@ -82,6 +103,7 @@ export async function readMeta(token: string, opts: { since?: Record<string, str
         if (pages >= MAX_PAGES) capped.push(platform);
         if (manualIg) folderCounts.push(`${folder ?? "預設"} ${received}`);
       } catch (e) {
+        if (manualIg) folderCounts.push(`${folder ?? "預設"} ${received}（未讀完）`);
         const msg = `${platform === "facebook" ? "FB" : "IG"}${folder ? `「${folder}」資料夾` : ""}：${e instanceof Error ? e.message : String(e)}`;
         // 跟均祐企業一樣：額外資料夾（IG 的 other）查不到只記下來，不讓整個平台算失敗
         (folder ? notes : errors).push(msg);
@@ -90,7 +112,7 @@ export async function readMeta(token: string, opts: { since?: Record<string, str
     if (manualIg) {
       const { username } = (me.instagram_business_account ?? {}) as { username?: string };
       const source = username && /^[A-Za-z0-9._]{1,30}$/.test(username) ? `@${username}` : "帳號名稱未提供";
-      notes.push(`IG 補抓來源 ${source}。各資料夾回傳筆數（可重複）：${folderCounts.join("、")}。範圍內共 ${windowIds.size} 串，缺少對方資料而略過 ${windowIds.size - seen.size} 串`);
+      notes.push(`IG 補抓來源 ${source}。各資料夾回傳筆數（可重複）：${folderCounts.join("、")}。範圍內共 ${windowIds.size} 串，缺少對方資料而略過 ${missingParty.size} 串，無法確認所屬 IG 帳號 ${unconfirmedAccount.size} 串`);
     }
   }
   return { threads, capped, errors, notes };
