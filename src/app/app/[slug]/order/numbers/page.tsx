@@ -156,7 +156,7 @@ export default async function NumbersPage({ params, searchParams }: { params: Pr
               {d.company.map((x) => (
                 <Row key={x.id} title={x.vendor || EXPENSE_KIND[x.kind] || x.kind}
                   sub={<>{[formatDate(x.on), EXPENSE_KIND[x.kind] ?? x.kind, ALLOCATION[x.allocation] ?? x.allocation].join("・")}{x.order ? <>・<Link href={`${base}/${x.order.id}`} className="underline underline-offset-4">{x.order.title}</Link></> : null}{x.note ? `・${x.note}` : ""}</>}
-                  right={formatMoney(x.amount)} />
+                  right={<><span>{formatMoney(x.amount)}</span><Link href={`${base}/expenses?month=${x.on.slice(0, 7)}&edit=${x.id}#exp-${x.id}`} className="text-[13px] font-normal underline underline-offset-4">修改</Link></>} />
               ))}
               <Total label={`合計 ${n(d.company.length)}`} value={formatMoney(t.company)} />
             </ul>

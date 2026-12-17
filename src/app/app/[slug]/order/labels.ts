@@ -82,3 +82,6 @@ export function dueLabel(left: number | null | undefined, due: string | null, o?
     default: return { text: left !== null && left !== undefined ? `剩 ${left} ${unit}` : `期限 ${formatDate(due!)}`, tone: "muted", stage };
   }
 }
+
+/** 公司費用：被「修改」更正掉的舊支出，備註前面加這段；畫面用它顯示「已更正」而不是「已作廢」 */
+export const CORRECTED = "已更正：";

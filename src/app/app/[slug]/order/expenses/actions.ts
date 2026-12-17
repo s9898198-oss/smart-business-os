@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { writeAudit } from "@/lib/audit";
 import { formatMoney, parseMoney } from "@/lib/pricing";
 import type { FormResult } from "@/components/ui/action-form";
+import { CORRECTED } from "../labels";
 
 /** 公司費用與訂閱。需要「合作夥伴與分潤設定」權限（預設只有老闆）；以使用者身分寫入，RLS 與資料庫函式再檢查一次。 */
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
@@ -71,6 +72,64 @@ export async function setExpense(_: FormResult, form: FormData): Promise<FormRes
   if (error || !data?.length) return { ok: false, message: dbMsg(error, "資料庫拒絕這次修改") };
   await audit(r.ctx, "expense.update", `支出 ${before.vendor} ${formatMoney(before.amount)}：${op === "void" ? "作廢" : op === "paid" ? "標成已付" : "改歸屬"}`, id, before, patch);
   return done(slug, op === "void" ? "已作廢" : "已儲存");
+}
+
+/**
+ * 修改一筆支出（業主 12/17：輸入錯了卻只有「作廢」，沒有編輯鍵）。
+ * 日期、歸屬、案件、備註、狀態 → 直接改這一筆。
+ * 金額、類型、廠商 → 資料庫不讓直接改（明細必須等於總額），所以「作廢舊的＋用正確內容記一筆新的」，
+ * 舊的留著、畫面標「已更正」，操作紀錄看得到改前改後。新的那筆寫不進去就把舊的狀態還原，不會少記或多記。
+ */
+export async function editExpense(_: FormResult, form: FormData): Promise<FormResult> {
+  const { slug, r } = await auth(form, "expense.edit");
+  if (!r.ok) return { ok: false, message: r.message };
+  const id = str(form, "id");
+  const supabase = await createClient();
+  const { data: before } = await supabase.from("company_expenses")
+    .select("kind, vendor, paid_on, amount, status, allocation, order_id, subscription_id, note, company_expense_items(label)")
+    .eq("id", id).eq("tenant_id", r.ctx.tenant.id).maybeSingle();
+  if (!before) return { ok: false, message: "找不到這筆支出" };
+  if (before.status === "void") return { ok: false, message: "這筆已經作廢，不能再改" };
+
+  const kind = str(form, "kind"), allocation = str(form, "allocation"), paidOn = str(form, "paidOn");
+  const vendor = str(form, "vendor").slice(0, 60), note = str(form, "note").slice(0, 500);
+  const amount = parseMoney(str(form, "amount"));
+  if (!KINDS.includes(kind as (typeof KINDS)[number])) return { ok: false, message: "請選支出類型" };
+  if (!ALLOC.includes(allocation as (typeof ALLOC)[number])) return { ok: false, message: "請選歸屬" };
+  if (!isDate(paidOn)) return { ok: false, message: "請選日期" };
+  if (!amount || amount <= 0) return { ok: false, message: "請填大於 0 的金額" };
+  const orderId = allocation === "case" ? str(form, "orderId") : "";
+  if (allocation === "case" && !orderId) return { ok: false, message: "選了「歸某一個案件」就要指定是哪一案" };
+  const status = str(form, "status") === "expected" ? "expected" : "paid";
+  const hadCut = (before.company_expense_items ?? []).some((i: { label: string }) => i.label === "實際媒體費");
+  const vendorCut = kind === "ad" && form.get("vendorCut") === "on";
+
+  const after = { kind, vendor, paid_on: paidOn, amount, status, allocation, order_id: orderId || null, note };
+  const label = `${before.vendor || kind} ${formatMoney(before.amount)}`;
+  const needsNew = kind !== before.kind || vendor !== before.vendor || amount !== before.amount || vendorCut !== hadCut;
+
+  if (!needsNew) {
+    const patch = { paid_on: paidOn, status, allocation, order_id: orderId || null, note };
+    if (Object.entries(patch).every(([k, v]) => (before as Record<string, unknown>)[k] === v)) return { ok: true, message: "沒有改到任何內容" };
+    const { data, error } = await supabase.from("company_expenses").update(patch).eq("id", id).eq("tenant_id", r.ctx.tenant.id).select("id");
+    if (error || !data?.length) return { ok: false, message: dbMsg(error, "資料庫拒絕這次修改") };
+    await audit(r.ctx, "expense.edit", `修改支出 ${label}`, id, before, patch);
+    return done(slug, "已儲存");
+  }
+
+  // 金額／類型／廠商改了：先作廢舊的，再記正確的一筆；新的寫不進去就還原
+  const { data: voided, error: vErr } = await supabase.from("company_expenses").update({ status: "void", note: `${CORRECTED}${before.note}`.slice(0, 500) }).eq("id", id).eq("tenant_id", r.ctx.tenant.id).neq("status", "void").select("id");
+  if (vErr || !voided?.length) return { ok: false, message: dbMsg(vErr, "資料庫拒絕這次修改") };
+  const { data: newId, error } = await supabase.rpc("add_company_expense", {
+    p_tenant: r.ctx.tenant.id, p_kind: kind, p_vendor: vendor, p_paid_on: paidOn, p_amount: amount, p_status: status,
+    p_allocation: allocation, p_order: orderId || null, p_subscription: before.subscription_id, p_note: note, p_vendor_cut: vendorCut,
+  });
+  if (error) {
+    await supabase.from("company_expenses").update({ status: before.status, note: before.note }).eq("id", id).eq("tenant_id", r.ctx.tenant.id);
+    return { ok: false, message: dbMsg(error, "資料庫拒絕這次修改，原本那筆沒有動") };
+  }
+  await audit(r.ctx, "expense.edit", `更正支出 ${label} → ${vendor || kind} ${formatMoney(amount)}（舊的那筆作廢，換成新的一筆）`, newId as string, { id, ...before }, after);
+  return done(slug, "已更正");
 }
 
 export async function saveSubscription(_: FormResult, form: FormData): Promise<FormResult> {
