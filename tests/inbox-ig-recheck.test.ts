@@ -29,6 +29,36 @@ const fetcher: MetaFetch = async (url) => {
 };
 
 describe("手動補抓 IG", () => {
+  it("收件匣先取編號，只讀範圍內的新對話，驗明 IG 帳號再寫入", async () => {
+    const when = "2026-12-17T09:11:00Z";
+    const ids: string[] = [];
+    const source: MetaFetch = async url => {
+      const { pathname, searchParams } = new URL(url);
+      const id = pathname.split("/").pop()!;
+      let body: unknown;
+      if (id === "me") {
+        body = { id: "page", instagram_business_account: { id: "shop" } };
+      } else if (id === "conversations") {
+        const folder = searchParams.get("folder");
+        if (folder === "inbox") {
+          expect(searchParams.get("fields")).toBe("id,updated_time");
+          expect(searchParams.get("limit")).toBe("5");
+          body = { data: ["existing", "new", "another", "old"].map(id => ({ id, updated_time: id === "old" ? "2026-12-01T01:00:00Z" : when })) };
+        } else body = { data: folder ? [] : [conversation("existing", when)] };
+      } else {
+        ids.push(id);
+        const detail = conversation(id, when);
+        if (id === "another") detail.participants.data[0].id = "different-shop";
+        body = detail;
+      }
+      return { ok: true, status: 200, json: async () => body };
+    };
+    const result = await readMeta("test", { fetcher: source, since, platforms: ["instagram"], instagramRecheckFrom: previousDay });
+    expect(ids).toEqual(["new", "another"]);
+    expect(result.threads.map(t => t.conversationId)).toEqual(["existing", "new"]);
+    expect(result.notes.join(" ")).toContain("無法確認所屬 IG 帳號 1 串");
+  });
+
   it("其他資料夾可補回參與者不全的對話，來源統計依對話去重", async () => {
     const event = conversation("example", "2026-12-17T09:11:00Z");
     const incomplete = { ...event, participants: { data: [{ id: "shop" }] } };
