@@ -199,6 +199,7 @@ export function Shell({
 
       {/* 手機版：上方商家名稱 */}
       <div
+        data-topbar=""
         className="md:hidden sticky top-0 z-10 bg-background/85 backdrop-blur-xl pt-[env(safe-area-inset-top)] no-callout"
       >
         <div className="flex items-center gap-2.5 px-4 h-13 min-h-[52px]">
