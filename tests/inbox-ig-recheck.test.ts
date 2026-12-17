@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+import { readMeta, type MetaFetch } from "@/lib/inbox/meta";
+
+const latestRun = "2026-12-17T10:36:00Z";
+const previousDay = Date.parse(latestRun) - 24 * 60 * 60_000;
+const since = { instagram: latestRun, facebook: latestRun };
+
+function conversation(id: string, updated: string) {
+  return {
+    id, updated_time: updated, participants: { data: [{ id: "shop" }, { id: "customer-" + id }] },
+    messages: { data: [{ id: "message-" + id, from: { id: "customer-" + id }, created_time: updated }] },
+  };
+}
+
+const fetcher: MetaFetch = async (url) => {
+  const { pathname, searchParams } = new URL(url);
+  let body;
+  if (pathname.endsWith("/me")) {
+    body = { id: "page", instagram_business_account: { id: "shop" } };
+  } else if (searchParams.has("folder") || searchParams.has("after")) {
+    body = { data: [conversation("morning", "2026-12-17T01:15:00Z")] };
+  } else {
+    body = {
+      data: [conversation("older", "2026-12-15T01:00:00Z"), conversation("afternoon", "2026-12-17T09:11:00Z")],
+      paging: { cursors: { after: "second" }, next: "next" },
+    };
+  }
+  return { ok: true, status: 200, json: async () => body };
+};
+
+describe("手動補抓 IG", () => {
+  it("自動同步維持增量範圍，手動可以找到較早的來訊，資料夾重複只讀一次", async () => {
+    const automatic = await readMeta("test", { fetcher, since });
+    expect(automatic.threads).toHaveLength(0);
+    const manual = await readMeta("test", { fetcher, since, instagramRecheckFrom: previousDay });
+    expect(manual.threads.map(t => [t.platform, t.conversationId, t.messages[0].direction]))
+      .toEqual([["instagram", "afternoon", "in"], ["instagram", "morning", "in"]]);
+  });
+
+  it.each([null, "2026-12-14T10:00:00Z"])("第一次同步或上次同步較早時，仍保留原本的讀取範圍 (%s)", async (instagram) => {
+    const result = await readMeta("test", {
+      fetcher, since: { instagram }, platforms: ["instagram"], instagramRecheckFrom: previousDay,
+    });
+    expect(result.threads.map(t => t.conversationId)).toEqual(["older", "afternoon", "morning"]);
+  });
+});
