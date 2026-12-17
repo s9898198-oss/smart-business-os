@@ -24,7 +24,7 @@ async function get(fetcher: MetaFetch, token: string, version: string, path: str
 
 type Conv = { id: string; updated_time?: string; participants?: { data?: { id: string; name?: string; username?: string }[] }; messages?: { data?: { id: string; message?: string; created_time?: string; from?: { id?: string } }[] } };
 
-export async function readMeta(token: string, opts: { since?: Record<string, string | null>; version?: string; fetcher?: MetaFetch; platforms?: ("facebook" | "instagram")[] } = {}): Promise<{ threads: InboxThread[]; capped: string[]; errors: string[]; notes: string[] }> {
+export async function readMeta(token: string, opts: { since?: Record<string, string | null>; version?: string; fetcher?: MetaFetch; platforms?: ("facebook" | "instagram")[]; instagramRecheckFrom?: number } = {}): Promise<{ threads: InboxThread[]; capped: string[]; errors: string[]; notes: string[] }> {
   const fetcher = opts.fetcher ?? (fetch as unknown as MetaFetch);
   const version = opts.version ?? process.env.META_API_VERSION ?? "v26.0";
   const me = await get(fetcher, token, version, "me", { fields: "id,name,instagram_business_account{id,username}" });
@@ -34,7 +34,10 @@ export async function readMeta(token: string, opts: { since?: Record<string, str
 
   for (const [platform, param] of PLATFORMS) {
     if (opts.platforms && !opts.platforms.includes(platform)) continue;   // 暫停同步的平台：不打它的 API
-    const since = opts.since?.[platform] ? new Date(opts.since[platform]!).getTime() - 10 * 60_000 : null;   // 往前多抓 10 分鐘，避免卡在邊界漏掉
+    const watermark = opts.since?.[platform] ? new Date(opts.since[platform]!).getTime() - 10 * 60_000 : null;
+    const recheckFrom = platform === "instagram" ? opts.instagramRecheckFrom : undefined;
+    // 初次同步與離線較久的商家保留原有範圍。手動補抓只會把 IG 的起點提早。
+    const since = watermark !== null && recheckFrom !== undefined ? Math.min(watermark, recheckFrom) : watermark;
     const seen = new Set<string>();
     for (const folder of platform === "instagram" ? IG_FOLDERS : [null]) {
       let after: string | undefined;
@@ -45,9 +48,14 @@ export async function readMeta(token: string, opts: { since?: Record<string, str
           if (folder) params.folder = folder;
           if (after) params.after = after;
           const page = await get(fetcher, token, version, "me/conversations", params);
-          let stop = false;
-          for (const c of (page.data ?? []) as Conv[]) {
-            if (since && c.updated_time && new Date(c.updated_time).getTime() < since) { stop = true; break; }
+          const conversations = (page.data ?? []) as Conv[];
+          let outsideWindow = 0;
+          for (const c of conversations) {
+            if (since !== null && c.updated_time && new Date(c.updated_time).getTime() < since) {
+              outsideWindow++;
+              if (recheckFrom === undefined) break;
+              continue;
+            }
             if (seen.has(c.id)) continue;
             seen.add(c.id);
             const other = (c.participants?.data ?? []).find((p) => !mine.has(String(p.id)));
@@ -61,6 +69,7 @@ export async function readMeta(token: string, opts: { since?: Record<string, str
           }
           const paging = page.paging as { cursors?: { after?: string }; next?: string } | undefined;
           after = paging?.cursors?.after;
+          const stop = outsideWindow > 0 && (recheckFrom === undefined || outsideWindow === conversations.length);
           if (stop || !after || !paging?.next) break;
         }
         if (pages >= MAX_PAGES) capped.push(platform);
