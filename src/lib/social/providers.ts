@@ -11,7 +11,7 @@ export type FetchLike = (url: string, init?: { method?: string; headers?: Record
 export type RemoteAccount = { externalId: string; platform: string; username: string; status: string; clientRef: string };
 export type RemoteTarget = { accountId: string; result: "pending" | "success" | "failed" | "unknown"; platformPostId: string; platformUrl: string; error: string };
 export type RemotePost = {
-  externalId: string; caption: string; scheduledAt: string | null; rawStatus: string;
+  externalId: string; clientRef?: string; caption: string; scheduledAt: string | null; rawStatus: string;
   status: "draft" | "scheduled" | "processing" | "published" | "partial" | "failed" | "unknown";
   targets: RemoteTarget[];
 };
@@ -81,7 +81,7 @@ export async function readPostForMe(key: string, fetcher: FetchLike = fetch as u
       targets = [...new Set([...accountIds, ...byAcc.keys()])].map((id) => byAcc.get(id) ?? { accountId: id, result: "unknown", platformPostId: "", platformUrl: "", error: "平台沒有回傳這個帳號的結果，待核對" });
       status = summarize(targets);
     }
-    posts.push({ externalId, caption: str(p.caption, 4000), scheduledAt: str(p.scheduled_at, 40) || null, rawStatus: raw, status, targets });
+    posts.push({ externalId, clientRef: str(p.external_id, 200), caption: str(p.caption, 4000), scheduledAt: str(p.scheduled_at, 40) || null, rawStatus: raw, status, targets });
   }
   return { accounts, posts };
 }
