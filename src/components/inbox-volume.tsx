@@ -36,16 +36,19 @@ type Props = {
   slug: string;
   canOrders: boolean;
   orderQuery?: Record<string, string>;
+  /** 放在粉專訊息頁時帶目前的篩選與搜尋，切換期間不會被清掉 */
+  inboxQuery?: Record<string, string>;
 };
 
-export function InboxVolumeSection({ volume, slug, canOrders, orderQuery }: Props) {
+export function InboxVolumeSection({ volume, slug, canOrders, orderQuery, inboxQuery }: Props) {
   const base = `/app/${slug}`;
-  const pathname = orderQuery ? `${base}/order` : base;
+  const pathname = orderQuery ? `${base}/order` : inboxQuery ? `${base}/crm/inbox` : base;
+  const query = orderQuery ?? inboxQuery;
   const { facebook, instagram, total } = volume;
   const picker = (
     <span role="group" aria-label="訊息統計期間" className="inline-flex items-center bg-muted rounded-full p-0.5">
       {periods.map(([key, label]) => (
-        <Link key={key} href={{ pathname, query: { ...orderQuery, period: key } }}
+        <Link key={key} href={{ pathname, query: { ...query, period: key } }}
           replace scroll={false} prefetch={false} aria-current={volume.period === key ? "page" : undefined}
           className={cn("focus-ring inline-flex items-center justify-center whitespace-nowrap rounded-full h-8 px-2.5 md:px-3.5 state-transition",
             volume.period === key ? "bg-foreground text-on-foreground font-medium" : "text-subtle-foreground hover:bg-hover")}>
