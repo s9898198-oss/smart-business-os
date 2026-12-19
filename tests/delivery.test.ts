@@ -87,6 +87,48 @@ describe("交付數字自動計算", () => {
   });
 });
 
+describe("第一篇發布成功 → 自動開始營運（業主 12/19：水晶案件已發布、排程了，案件都沒更新）", () => {
+  let o: string, acc: string;
+  const started = async () => (await admin.from("orders").select("started_on, started_note").eq("id", o).single()).data;
+  beforeAll(async () => {
+    const c = (await admin.from("customers").insert({ tenant_id: tA, name: "水晶原礦" }).select("id").single()).data!.id;
+    o = (await admin.from("orders").insert({ tenant_id: tA, customer_id: c, title: "品牌短影音｜方案三", signed_on: "2026-11-25", work_days: 25, day_mode: "calendar", service_months: 3 }).select("id").single()).data!.id;
+    await admin.from("order_deliverables").insert([{ tenant_id: tA, order_id: o, label: "短影音", target_qty: 30, sort_order: 1 }, { tenant_id: tA, order_id: o, label: "圖文", target_qty: 30, sort_order: 2 }]);
+    acc = (await admin.from("social_accounts").insert({ tenant_id: tA, provider: "postforme", external_id: `spc_terra-${Date.now()}`, username: "TERRA礦境", platform: "facebook" }).select("id").single()).data!.id;
+  });
+
+  it("帳號還沒對應：已發布、已排程都不算，案件也不會自動開始", async () => {
+    await post(tA, "2026-12-19T15:00:00Z", [[acc, "success"]], "published");   // 台灣 12/19 23:00 已發布
+    await post(tA, "2026-12-21T15:00:00Z", [[acc, "pending"]]);
+    await post(tA, "2026-12-23T15:00:00Z", [[acc, "pending"]]);
+    await admin.rpc("refresh_tenant_delivery", { p_tenant: tA });
+    expect((await deliv(o))["圖文"]).toEqual({ s: 0, d: 0, auto: "" });
+    expect(await started()).toEqual({ started_on: null, started_note: "" });
+  });
+
+  it("對應到案件 → 立刻重算：圖文 1／排程 3，開始營運日＝第一篇發布那天（台灣日期）", async () => {
+    await admin.from("social_accounts").update({ order_id: o }).eq("id", acc);
+    expect((await deliv(o))["圖文"]).toEqual({ s: 3, d: 1, auto: "social" });
+    expect(await started()).toEqual({ started_on: "2026-12-19", started_note: "第一篇已發布（系統自動）" });
+  });
+
+  it("手動填過開始營運日的不會被蓋掉；只有排程、還沒發布成功的不會自動開始", async () => {
+    await admin.from("orders").update({ started_on: "2026-12-18", started_note: "手動" }).eq("id", o);
+    await post(tA, "2026-12-10T03:00:00Z", [[acc, "success"]], "published");
+    await admin.rpc("refresh_tenant_delivery", { p_tenant: tA });
+    expect(await started()).toEqual({ started_on: "2026-12-18", started_note: "手動" });
+
+    const c = (await admin.from("customers").insert({ tenant_id: tA, name: "只排程" }).select("id").single()).data!.id;
+    const o2 = (await admin.from("orders").insert({ tenant_id: tA, customer_id: c, title: "代操", signed_on: "2026-12-01", work_days: 25, day_mode: "calendar", service_months: 3 }).select("id").single()).data!.id;
+    await admin.from("order_deliverables").insert({ tenant_id: tA, order_id: o2, label: "圖文", target_qty: 12, sort_order: 1 });
+    const acc2 = (await admin.from("social_accounts").insert({ tenant_id: tA, provider: "postforme", external_id: `spc_sched-${Date.now()}`, username: "只排程", order_id: o2 }).select("id").single()).data!.id;
+    await post(tA, "2027-01-05T03:00:00Z", [[acc2, "pending"]]);
+    await admin.rpc("refresh_tenant_delivery", { p_tenant: tA });
+    expect((await deliv(o2))["圖文"]).toEqual({ s: 1, d: 0, auto: "social" });
+    expect((await admin.from("orders").select("started_on").eq("id", o2).single()).data!.started_on).toBeNull();
+  });
+});
+
 describe("交付紀錄的權限", () => {
   it("別家看不到、也不能塞紀錄到別家的案件；不能改案件或搬遷編號", async () => {
     expect((await ownerB.from("delivery_items").select("id").eq("order_id", orderA)).data).toEqual([]);

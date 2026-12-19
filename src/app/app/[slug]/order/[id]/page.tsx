@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { moduleGate } from "@/lib/module-gate";
-import { EmptyState, PageHeader, Panel, Section, StatStrip, Status, formatDate, formatDateTime, todayTaipei } from "@/components/ui/misc";
+import { EmptyState, Notice, PageHeader, Panel, Section, StatStrip, Status, formatDate, formatDateTime, todayTaipei } from "@/components/ui/misc";
 import { Input, Select } from "@/components/ui/field";
 import { ActionForm, L, Textarea } from "@/components/ui/action-form";
 import { describePlan, formatMoney, moneyInputValue, type Billing } from "@/lib/pricing";
@@ -12,6 +12,8 @@ import { DAY_MODE, ORDER_STATUS, PAYMENT_KIND, PAYMENT_METHOD, PAYMENT_STATUS, d
 import { loadCaseSocial } from "@/lib/social/case-posts";
 import { PostRow } from "../../social/post-row";
 import { socialConfig } from "@/lib/social/sync";
+import { syncSocialOnOpen } from "@/lib/social/sync-on-open";
+import { linkAccount } from "../../social/actions";
 import { customerWord } from "@/lib/industry/layout";
 
 const DELIVERY_KIND_LABEL: Record<string, string> = { video: "短影音", post: "圖文", other: "其他" };
@@ -43,6 +45,13 @@ export default async function CasePage({ params }: { params: Promise<{ slug: str
   // 社群發布狀況：這個案件綁定帳號的貼文（社群排程同步回來的，只讀）
   const social = (await loadCaseSocial(supabase, ctx.tenant.id, [{ id, service_end_on: o.service_end_on, due_on: o.due_on, deliverables: deliverables ?? [] }])).get(id) ?? null;
   const canSocial = ctx.activeModules.has("social") && ctx.permissions.has("module.social");
+  if (canSocial) syncSocialOnOpen(ctx.tenant);
+  // 案件有圖文／影音要交付、卻還沒綁社群帳號：已發布的貼文不會算進來，直接在這裡讓人綁
+  const needsAccount = canSocial && o.status !== "cancelled" && !o.delivered_at && !(socialAccs ?? []).length
+    && (deliverables ?? []).some((d) => /影音|影片|video|reel|圖文|貼文|post/i.test(d.label));
+  const { data: freeAccs } = needsAccount
+    ? await supabase.from("social_accounts").select("id, username, platform, provider").eq("tenant_id", ctx.tenant.id).is("order_id", null).is("missing_since", null).order("username")
+    : { data: [] as { id: string; username: string; platform: string; provider: string }[] };
   const cfg = socialConfig();
   const { data: retrySettings } = social && canSocial && ctx.permissions.has("settings.manage") && cfg.tenantSlug === slug && cfg.keys.postforme
     ? await supabase.from("social_provider_settings").select("sync_enabled").eq("tenant_id", ctx.tenant.id).eq("provider", "postforme").maybeSingle()
@@ -125,6 +134,21 @@ export default async function CasePage({ params }: { params: Promise<{ slug: str
             <p className="m-0 px-5 md:px-6 pt-4 text-[13px] text-muted-foreground">
               圖文從<Link href={`/app/${slug}/social`} className="underline underline-offset-4">社群排程</Link>自動算：{(socialAccs ?? []).map((a) => a.username).join("、")}。服務期內的貼文才算，一篇投多個帳號只算一篇；平台回報發布成功才算完成。
             </p>
+          ) : null}
+          {needsAccount ? (
+            <div className="px-5 md:px-6 pt-4 grid gap-3">
+              <Notice kind="warn">這個案件還沒對應社群帳號，在 Post for Me／Buffer 已發布、已排程的貼文不會算進交付進度，也不會自動改成「已開始營運」。選一個帳號對應後就會立刻重算。</Notice>
+              {(freeAccs ?? []).length ? (
+                <ActionForm action={linkAccount} hidden={{ slug, orderId: id }} submit="對應到這個案件" inline>
+                  <L label="社群帳號" className="md:w-80">
+                    <Select name="id" required defaultValue="">
+                      <option value="" disabled>選帳號</option>
+                      {(freeAccs ?? []).map((a) => <option key={a.id} value={a.id}>{a.username || "（未命名）"}・{a.platform || "?"}・{a.provider === "postforme" ? "Post for Me" : "Buffer"}</option>)}
+                    </Select>
+                  </L>
+                </ActionForm>
+              ) : <p className="m-0 text-[13px] text-muted-foreground">目前沒有還沒對應的帳號。到<Link href={`/app/${slug}/social`} className="underline underline-offset-4">社群排程</Link>按「立即同步」把新帳號讀進來，或把帳號改對應到這個案件。</p>}
+            </div>
           ) : null}
           {(works ?? []).length ? (
             <p className="m-0 px-5 md:px-6 pt-3 text-[13px] text-muted-foreground">

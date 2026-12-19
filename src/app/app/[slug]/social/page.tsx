@@ -1,13 +1,12 @@
 import Link from "next/link";
-import { after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
 import { moduleGate } from "@/lib/module-gate";
 import { EmptyState, Notice, PageHeader, Panel, Section, StatStrip, Status, formatDate, formatDateTime, todayTaipei } from "@/components/ui/misc";
 import { Select } from "@/components/ui/field";
 import { ActionForm } from "@/components/ui/action-form";
 import { caseAlert, postTarget, taipeiDay } from "@/lib/social/alerts";
-import { PROVIDERS, socialConfig, syncEnabled } from "@/lib/social/sync";
+import { PROVIDERS, socialConfig } from "@/lib/social/sync";
+import { syncSocialOnOpen } from "@/lib/social/sync-on-open";
 import { linkAccount, setProviderSync, syncNow } from "./actions";
 import { PROVIDER, PostRow } from "./post-row";
 import type { CaseTarget } from "@/lib/social/case-posts";
@@ -31,9 +30,7 @@ export default async function SocialPage({ params }: { params: Promise<{ slug: s
   const canSwitch = ctx.permissions.has("settings.manage");
 
   // 開頁面時，打開同步的平台距離上次超過 10 分鐘就在背景更新（不擋畫面，跟均祐企業一樣）；關掉的平台不打 API
-  if (configured && PROVIDERS.some(isOn)) {
-    after(async () => { await syncEnabled(createAdminClient(), ctx.tenant.id, "auto", { staleMinutes: 10 }); });
-  }
+  if (configured && PROVIDERS.some(isOn)) syncSocialOnOpen(ctx.tenant);
 
   const today = todayTaipei();
   const lastOkRun = (p: string) => supabase.from("social_sync_runs").select("provider, started_at, finished_at").eq("tenant_id", ctx.tenant.id).eq("provider", p).eq("ok", true).order("started_at", { ascending: false }).limit(1).maybeSingle();
