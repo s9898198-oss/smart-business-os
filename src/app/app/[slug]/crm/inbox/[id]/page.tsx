@@ -98,7 +98,7 @@ export default async function InboxThreadPage({ params, searchParams }: { params
 
           <Section title={`對應${w}`}>
             <Panel className="px-5 py-4">
-              {c ? <p className="m-0 mb-3 text-[14px]">目前：<Link href={`/app/${slug}/crm/${th.customer_id}`} className="font-medium underline underline-offset-4">{c.name}</Link></p> : <p className="m-0 mb-3 text-[13px] text-muted-foreground">還沒對應。對應後，{w}頁會加上這個 {PLATFORM_LABEL[th.platform]} 帳號。</p>}
+              {c ? <p className="m-0 mb-3 text-[14px]">目前：<Link href={`/app/${slug}/crm/${th.customer_id}`} className="font-medium underline underline-offset-4">{c.name}</Link></p> : <p className="m-0 mb-3 text-[13px] text-muted-foreground">還沒對應。私訊的人不會自動算成{w}，成交後再在這裡新增或對應；對應後，{w}頁會加上這個 {PLATFORM_LABEL[th.platform]} 帳號。</p>}
               <ActionForm action={linkThreadCustomer} hidden={{ slug, id }} submit={c ? "更改" : "對應"}>
                 <L label={w}>
                   <Select name="customerId" defaultValue={th.customer_id ?? "__new"}>
