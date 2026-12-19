@@ -169,7 +169,7 @@ describe("私訊原始發送時間", () => {
 });
 
 describe("Webhook 寫入與跨商家隔離", () => {
-  it("客人傳私訊 → 先向 Meta 確認授權，只進那一家：建立對話、自動建立客戶（含 IG 管道帳號）、標成客人在等回覆", async () => {
+  it("客人傳私訊 → 先向 Meta 確認授權，只進那一家：建立對話、標成客人在等回覆；私訊的人不會自動變成客戶", async () => {
     calls.length = 0;
     const r = await processInstagramWebhook(admin, dm(IG_A, uniq("igsid_1"), uniq("mid_a1"), "想問方案", now()), { fetcher: liveMeta() });
     expect(r).toMatchObject({ events: 1, queued: 1, saved: 1, discarded: 0, pending: 0, tooOld: 0 });
@@ -179,26 +179,38 @@ describe("Webhook 寫入與跨商家隔離", () => {
     const { data: th } = await admin.from("inbox_threads").select("tenant_id, contact_name, last_direction, customer_id").eq("platform", "instagram").eq("contact_external_id", uniq("igsid_1"));
     expect(th).toHaveLength(1);
     expect(th![0]).toMatchObject({ tenant_id: tA, contact_name: "陳小美", last_direction: "in" });
-    expect(th![0].customer_id).toBeTruthy();
-    const { data: c } = await admin.from("customers").select("tenant_id, name, source").eq("id", th![0].customer_id!).single();
-    expect(c).toMatchObject({ tenant_id: tA, name: "陳小美", source: "IG 私訊" });
-    const { data: idt } = await admin.from("customer_identities").select("external_id, display_name").eq("customer_id", th![0].customer_id!);
-    expect(idt).toEqual([{ external_id: uniq("igsid_1"), display_name: "mei_test" }]);
+    expect(th![0].customer_id).toBeNull();
+    const { count: auto } = await admin.from("customers").select("id", { count: "exact", head: true }).eq("tenant_id", tA).eq("source", "IG 私訊");
+    expect(auto).toBe(0);
+    const { count: idt } = await admin.from("customer_identities").select("id", { count: "exact", head: true }).eq("tenant_id", tA).eq("external_id", uniq("igsid_1"));
+    expect(idt).toBe(0);
   });
 
-  it("Meta 重送同一則、同時送兩次：訊息與客戶都不重複", async () => {
+  it("店家已經把這個 IG 帳號登記在某位客戶身上 → 新私訊自動對上那位客戶（不另外建）", async () => {
+    const { data: c } = await admin.from("customers").insert({ tenant_id: tA, name: "老客人", source: "朋友介紹" }).select("id").single();
+    await admin.from("customer_identities").insert({ tenant_id: tA, customer_id: c!.id, channel: "instagram", external_id: uniq("igsid_known"), display_name: "known" });
+    await processInstagramWebhook(admin, dm(IG_A, uniq("igsid_known"), uniq("mid_known"), "再來預約", now()), { fetcher: liveMeta() });
+    const { data: th } = await admin.from("inbox_threads").select("customer_id").eq("tenant_id", tA).eq("contact_external_id", uniq("igsid_known")).single();
+    expect(th!.customer_id).toBe(c!.id);
+    const { count } = await admin.from("customers").select("id", { count: "exact", head: true }).eq("tenant_id", tA).eq("source", "IG 私訊");
+    expect(count).toBe(0);
+  });
+
+  it("Meta 重送同一則、同時送兩次：訊息與對話都不重複，也不建客戶", async () => {
     const p = dm(IG_A, uniq("igsid_1"), uniq("mid_a1"), "想問方案", now());
     const rs = await Promise.all([processInstagramWebhook(admin, p, { fetcher: liveMeta() }), processInstagramWebhook(admin, p, { fetcher: liveMeta() })]);
     expect(rs.reduce((n, r) => n + r.saved, 0)).toBe(0);
     const { count: msgs } = await admin.from("inbox_messages").select("id", { count: "exact", head: true }).eq("tenant_id", tA).eq("external_id", uniq("mid_a1"));
     expect(msgs).toBe(1);
     const { count: cust } = await admin.from("customer_identities").select("id", { count: "exact", head: true }).eq("tenant_id", tA).eq("channel", "instagram").eq("external_id", uniq("igsid_1"));
-    expect(cust).toBe(1);
-    // 新的人三則通知同時到：只會建一位客戶，三則都記到
+    expect(cust).toBe(0);
+    // 新的人三則通知同時到：只會有一個對話，三則都記到，不建客戶
     const rr = await Promise.all([1, 2, 3].map((i) => processInstagramWebhook(admin, dm(IG_A, uniq("igsid_race"), uniq(`mid_race_${i}`), "嗨", now() + i), { fetcher: liveMeta() })));
     expect(rr.reduce((n, r) => n + r.saved, 0)).toBe(3);
     const { count: race } = await admin.from("customer_identities").select("id", { count: "exact", head: true }).eq("tenant_id", tA).eq("external_id", uniq("igsid_race"));
-    expect(race).toBe(1);
+    expect(race).toBe(0);
+    const { count: raceThreads } = await admin.from("inbox_threads").select("id", { count: "exact", head: true }).eq("tenant_id", tA).eq("contact_external_id", uniq("igsid_race"));
+    expect(raceThreads).toBe(1);
   });
 
   it("商家在 IG App 回覆（回聲）→ 記成我們傳的，不再算客人在等回覆", async () => {
@@ -488,7 +500,7 @@ describe("撤銷授權與 IG 轉移：新私訊不會再存進原商家", () => 
     expect([await msgCount(tE, oldIn), await msgCount(tE, oldEcho), await msgCount(tE, fresh)]).toEqual([0, 0, 1]);
     expect([await msgCount(tG, oldIn), await msgCount(tG, oldEcho), await msgCount(tG, fresh)]).toEqual([0, 0, 0]);
     expect(await contactRows(tE, uniq("igsid_late"))).toEqual({ threads: 0, customers: 0 });
-    expect(await contactRows(tE, uniq("igsid_new"))).toEqual({ threads: 1, customers: 1 });
+    expect(await contactRows(tE, uniq("igsid_new"))).toEqual({ threads: 1, customers: 0 });
     expect(await contactRows(tG, uniq("igsid_new"))).toEqual({ threads: 0, customers: 0 });
   });
 
