@@ -41,7 +41,8 @@ export async function linkAccount(_: FormResult, form: FormData): Promise<FormRe
   if (error || !data?.length) return { ok: false, message: "資料庫拒絕這次修改" };
   await writeAudit({ tenantId: r.ctx.tenant.id, actorId: r.ctx.user.id, actorEmail: r.ctx.user.email, action: "social.link", targetType: "social_account", targetId: id, summary: `帳號 ${before?.username ?? ""} ${orderId ? "綁定案件" : "取消綁定"}`, before, after: { order_id: orderId } });
   revalidatePath(`/app/${slug}/social`);
-  return { ok: true, message: "已儲存" };
+  revalidatePath(`/app/${slug}/order`, "layout");   // 案件的交付進度、開始營運日跟著變
+  return { ok: true, message: orderId ? "已儲存，這個帳號的貼文會算進案件交付進度" : "已儲存" };
 }
 
 /** 每個平台各自的同步開關（老闆）：關掉就不再打那個平台的 API，已讀進來的資料全部保留 */
