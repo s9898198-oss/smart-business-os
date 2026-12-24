@@ -6,7 +6,7 @@ import { EmptyState, Notice, PageHeader, Panel, Section, Status, formatDateTime,
 import { ActionForm } from "@/components/ui/action-form";
 import { igReady } from "@/lib/integrations/instagram";
 import { hasEncryptionKey } from "@/lib/integrations/crypto";
-import { disconnectInstagram, setAutoCreate } from "./actions";
+import { disconnectInstagram } from "./actions";
 
 const RESULT: Record<string, [kind: "ok" | "error" | "warn", text: string]> = {
   connected: ["ok", "Instagram 已連結，之後客人傳的私訊會自動進到「粉專訊息」。"],
@@ -36,7 +36,7 @@ export default async function IntegrationsPage({ params, searchParams }: { param
 
   const supabase = await createClient();
   const { data: it } = await supabase.from("tenant_integrations")
-    .select("status, account_name, data_access_expires_at, token_last4, token_expires_at, auto_create_customers, last_event_at, last_refresh_at, last_error, last_error_at, connected_at")
+    .select("status, account_name, data_access_expires_at, token_last4, token_expires_at, last_event_at, last_refresh_at, last_error, last_error_at, connected_at")
     .eq("tenant_id", ctx.tenant.id).eq("provider", "instagram").maybeSingle();
   const ready = igReady() && hasEncryptionKey();
   const crmOn = ctx.activeModules.has("crm");
@@ -67,7 +67,7 @@ export default async function IntegrationsPage({ params, searchParams }: { param
                 {it.last_error ? <li className="text-danger">{it.last_error_at ? `${formatDateTime(it.last_error_at)} ` : ""}{it.last_error}</li> : null}
               </ul>
             ) : (
-              <p className="m-0 text-[13px] text-muted-foreground">用 Instagram 或 Facebook 登入，選擇商業資產組合及一個 IG 專業帳號，不需要 Facebook 粉專。BOS 會讀取帳號資料來辨識你的店家，並接收新私訊、建立客戶及標示待回覆的對話。請在 IG 開啟「允許存取訊息」。</p>
+              <p className="m-0 text-[13px] text-muted-foreground">用 Instagram 或 Facebook 登入，選擇商業資產組合及一個 IG 專業帳號，不需要 Facebook 粉專。BOS 會讀取帳號資料來辨識你的店家，並接收新私訊、標示待回覆的對話（私訊的人不會自動變成客戶）。請在 IG 開啟「允許存取訊息」。</p>
             )}
             {!crmOn ? <Notice kind="warn">要先開通「客戶」功能才能接收 IG 私訊。</Notice> : null}
             {!ready ? <Notice kind="info">平台的 Instagram 串接設定還沒完成，完成後這裡就能連結。（平台管理員可到「平台管理後台 → 串接設定」看是哪一項設定有問題）</Notice> : null}
@@ -77,10 +77,7 @@ export default async function IntegrationsPage({ params, searchParams }: { param
             </div>
             {live ? (
               <div className="grid gap-3 border-t border-border pt-3">
-                <ActionForm action={setAutoCreate} hidden={{ slug, on: it.auto_create_customers ? "0" : "1" }} inline
-                  submit={it.auto_create_customers ? "改成不自動建立客戶" : "改成自動建立客戶"}>
-                  <span className="text-[13px] text-muted-foreground">新的人傳私訊：{it.auto_create_customers ? "自動建立客戶" : "只記對話，不建客戶"}</span>
-                </ActionForm>
+                <p className="m-0 text-[13px] text-muted-foreground">新的人傳私訊只會記在「粉專訊息」，不會自動變成客戶；成交後再到那則對話按「對應」轉成客戶。</p>
                 <ActionForm action={disconnectInstagram} hidden={{ slug }} submit="中斷連結" kind="danger" inline>
                   <span className="text-[13px] text-muted-foreground">中斷後不再收新私訊，之前的對話與客戶都保留。</span>
                 </ActionForm>
