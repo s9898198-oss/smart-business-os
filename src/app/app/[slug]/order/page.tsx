@@ -9,6 +9,7 @@ import { cn } from "@/lib/cn";
 import { createQuote } from "./actions";
 import { ORDER_STATUS, QUOTE_STATUS, dueLabel, type Deliverable } from "./labels";
 import { loadCaseSocial } from "@/lib/social/case-posts";
+import { syncSocialOnOpen } from "@/lib/social/sync-on-open";
 import { taipeiDay } from "@/lib/finance/month-detail";
 import { InboxVolumeSection } from "@/components/inbox-volume";
 import { loadInboxVolume } from "@/lib/inbox/volume";
@@ -62,6 +63,12 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   const unpaid = open.filter((o) => o.status === "pending" || o.status === "partial");
   const listed = todo ? unpaid : pick ? picked : tab === "quotes" ? [] : tab === "closed" ? closed : tab === "prep" ? notStarted : running;
   const social = await loadCaseSocial(supabase, ctx.tenant.id, listed.map((o) => ({ id: o.id, service_end_on: o.service_end_on, due_on: o.due_on, deliverables: (o.order_deliverables ?? []) as Deliverable[] })));
+  // 有社群行銷的話，開這頁也在背景更新發布結果（距離上次超過 10 分鐘才跑）
+  const canSocial = ctx.activeModules.has("social") && ctx.permissions.has("module.social");
+  if (canSocial) syncSocialOnOpen(ctx.tenant);
+  // 有圖文／影音要交付、還沒對應社群帳號的進行中案件：發布了也不會算進來，要提醒
+  const unlinked = (o: (typeof listed)[number]) => canSocial && o.status !== "cancelled" && !o.delivered_at && !social.has(o.id)
+    && ((o.order_deliverables ?? []) as Deliverable[]).some((d) => /影音|影片|video|reel|圖文|貼文|post/i.test(d.label));
   const stages = open.map((o) => dueLabel(left.get(o.id), o.due_on, o, today).stage);
   const count = (k: string) => stages.filter((x) => x === k).length;
   const overdue = count("overdue"), dueToday = count("today"), r3 = count("r3"), r7 = count("r7");
@@ -92,6 +99,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
                         <span className="text-[13px] text-muted-foreground">
                           {[...((o.order_deliverables ?? []) as Deliverable[]).map((d) => `${d.label} 已發 ${d.done_qty}／${d.target_qty}`), o.service_end_on ? `${formatDate(o.service_end_on)} 合作截止` : ""].filter(Boolean).join("・") || o.code}
                         </span>
+                        {unlinked(o) ? <span><Status kind="warn">還沒對應社群帳號，發布了也不會算進來</Status></span> : null}
                         {social.get(o.id)?.alert.beyond || social.get(o.id)?.alert.failed ? (
                           <span className="flex flex-wrap gap-x-3 gap-y-0.5">
                             {social.get(o.id)!.alert.beyond ? <Status kind="danger">{social.get(o.id)!.alert.beyond} 篇排到合作截止之後</Status> : null}
