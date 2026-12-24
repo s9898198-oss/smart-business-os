@@ -45,6 +45,16 @@ const FEATURED: Record<string, (ctx: TenantContext, base: string) => Featured> =
   },
 };
 
+/** 報價試算排到最後；同時有案件的話，案件移到報價試算原本的位置。沒開報價試算的商家順序不變。 */
+function demoteQuote(items: NavItem[]): NavItem[] {
+  const at = items.findIndex((i) => i.icon === "quote");
+  if (at < 0) return items;
+  const quote = items[at], order = items.find((i) => i.icon === "order");
+  const rest = items.filter((i) => i !== quote && i !== order);
+  if (order) rest.splice(at, 0, order);
+  return [...rest, quote];
+}
+
 /** 依「商家授權 × 角色權限」組出選單。伺服器端仍會再檢查一次，選單只是體驗。 */
 export function buildTenantNav(ctx: TenantContext, opts: { solo?: boolean } = {}) {
   const base = `/app/${ctx.tenant.slug}`;
@@ -111,8 +121,11 @@ export function buildTenantNav(ctx: TenantContext, opts: { solo?: boolean } = {}
   ];
   const nav = [home, ...moduleItems, ...expiredItems];
   const more: NavItem = { href: `${base}/more`, label: "更多", icon: "more" };
-  let mobileTabs: NavItem[] = [home, ...[...moduleItems, ...expiredItems].slice(0, 3), more];
-  let moreItems: NavItem[] = [...[...moduleItems, ...expiredItems].slice(3), ...manage, { href: "/select", label: "切換工作區", icon: "grid" }];
+  // 手機底部只有三格放功能。報價試算還沒開發（目前是空殼頁），不占位置：有案件功能就由「報價與案件」頂上原本那格，
+  // 報價試算排到最後，通常會收進「更多」（業主 12/24：底部的報價試算用不到、找不到案件）
+  const mobileItems = demoteQuote([...moduleItems, ...expiredItems]);
+  let mobileTabs: NavItem[] = [home, ...mobileItems.slice(0, 3), more];
+  let moreItems: NavItem[] = [...mobileItems.slice(3), ...manage, { href: "/select", label: "切換工作區", icon: "grid" }];
   if (layout) {
     // 手機底部分頁照設定檔（美業：今日／預約／＋新增／顧客／更多）。沒開通或沒權限的功能直接略過，不會出現空分頁。
     const newHref = featured.get(layout.navFirst[0])?.newHref;

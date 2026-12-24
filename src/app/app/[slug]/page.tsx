@@ -52,7 +52,10 @@ export default async function TenantHome({ params, searchParams }: {
   const monthName = (m: string) => (m.slice(0, 4) === month.slice(0, 4) ? `${Number(m.slice(5))} 月` : `${m.slice(0, 4)} 年 ${Number(m.slice(5))} 月`);
   const orderBase = `/app/${slug}/order`;
   const addExpenseHref = `${orderBase}/expenses/new`;
-  const addExpenseClass = "items-center justify-center gap-1 rounded-full bg-foreground text-on-foreground font-semibold whitespace-nowrap hover:bg-primary-hover state-transition focus-ring";
+  const addCaseHref = `${orderBase}/new`;
+  const pill = "items-center justify-center gap-1 rounded-full font-semibold whitespace-nowrap state-transition focus-ring";
+  const addCaseClass = cn(pill, "bg-foreground text-on-foreground hover:bg-primary-hover");
+  const addExpenseClass = cn(pill, "border border-border bg-surface text-foreground hover:bg-hover");
   // 從「＋新增支出」記錄完回來：告訴他記好了；記到別的月份（補記上個月）就說這筆不算在本月數字裡
   const savedMonth = typeof expense === "string" && /^\d{4}-\d{2}$/.test(expense) ? expense : null;
   const savedNote = !savedMonth ? null : expected ? "已記成預計扣款。預計扣款不算進當月費用，扣款後到公司費用按「已扣款」才會算進來。" : savedMonth === month ? "已記錄這筆支出，下面是更新後的本月數字。" : `已記錄，這筆記在 ${monthName(savedMonth)}，不算在本月數字裡。`;
@@ -80,11 +83,18 @@ export default async function TenantHome({ params, searchParams }: {
             <Link href={addExpenseHref} className={cn(addExpenseClass, "hidden md:inline-flex h-8 px-3 text-[13px]")}>
               <Plus size={14} strokeWidth={2.5} aria-hidden="true" />新增支出
             </Link>
+            <Link href={addCaseHref} className={cn(addCaseClass, "hidden md:inline-flex h-8 px-3 text-[13px]")}>
+              <Plus size={14} strokeWidth={2.5} aria-hidden="true" />新增成交案件
+            </Link>
           </span>
         }>
-          {/* 業主 12/13：記一筆廣告費不用再繞到公司費用往下滑，點這裡直接填表，記錄後回到這裡。手機上單獨一整行，好按也不會擠到標題 */}
-          <div className="px-5 md:hidden">
-            <Link href={addExpenseHref} className={cn(addExpenseClass, "flex w-full h-11 text-[15px]")}>
+          {/* 業主 12/13：記一筆廣告費不用再繞到公司費用往下滑，點這裡直接填表，記錄後回到這裡。手機上單獨一整行，好按也不會擠到標題。
+              業主 12/24：找不到哪裡新增成交的案件 → 跟新增支出並排，成交案件是主要按鈕 */}
+          <div className="px-5 md:hidden grid grid-cols-2 gap-2">
+            <Link href={addCaseHref} className={cn(addCaseClass, "flex h-11 text-[15px]")}>
+              <Plus size={16} strokeWidth={2.5} aria-hidden="true" />新增成交案件
+            </Link>
+            <Link href={addExpenseHref} className={cn(addExpenseClass, "flex h-11 text-[15px]")}>
               <Plus size={16} strokeWidth={2.5} aria-hidden="true" />新增支出
             </Link>
           </div>
@@ -97,6 +107,14 @@ export default async function TenantHome({ params, searchParams }: {
       {/* 業主 12/13：先看本月經營數字，每月案件放在數字正下方（跟待處理互換位置）；點某個月 → 報價與案件只看那個月簽的案件 */}
       {canOrders ? (
         <Section title="每月案件" aside={canMoney ? <span className="flex gap-3"><Link href={`${orderBase}/expenses`} className="underline underline-offset-4">公司費用</Link><Link href={`${orderBase}/shares`} className="underline underline-offset-4">分潤報表</Link></span> : "依簽約日"}>
+          {/* 看不到經營數字的人（沒有營收權限）上面沒有按鈕，入口放這裡 */}
+          {pnl ? null : (
+            <div className="px-5 md:px-0">
+              <Link href={addCaseHref} className={cn(addCaseClass, "flex md:inline-flex h-11 md:h-10 px-4 text-[15px] md:text-[14px]")}>
+                <Plus size={16} strokeWidth={2.5} aria-hidden="true" />新增成交案件
+              </Link>
+            </div>
+          )}
           <StatStrip stats={months.map((m) => ({
             label: monthName(m.month), value: `${m.count} 件`, note: m.count ? `簽約 ${formatMoney(m.total)}` : "沒有新簽",
             href: `${orderBase}?month=${m.month}`,

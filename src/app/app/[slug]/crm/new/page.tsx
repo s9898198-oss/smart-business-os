@@ -3,7 +3,7 @@ import { moduleGate } from "@/lib/module-gate";
 import { EmptyState, PageHeader, Panel, Section, todayTaipei } from "@/components/ui/misc";
 import { Input, Select } from "@/components/ui/field";
 import { ActionForm, L, Textarea } from "@/components/ui/action-form";
-import { bestPromotion, formatMoney, moneyInputValue, type Promotion } from "@/lib/pricing";
+import { loadPlanOptions } from "@/lib/case-plans";
 import { PlanFields } from "./plan-fields";
 import { createCustomer } from "../actions";
 import { customerWord } from "@/lib/industry/layout";
@@ -33,24 +33,10 @@ export default async function NewCustomerPage({ params }: { params: Promise<{ sl
   const supabase = await createClient();
   await supabase.rpc("ensure_default_stages", { p_tenant: ctx.tenant.id });
   const today = todayTaipei();
-  const [{ data: stages }, { data: plans }, { data: promos }] = await Promise.all([
+  const [{ data: stages }, plans] = await Promise.all([
     supabase.from("sales_stages").select("id, name").eq("tenant_id", ctx.tenant.id).eq("status", "active").order("sort_order"),
-    canOrder
-      ? supabase.from("price_plans").select("id, name, amount, billing, sort_order, product_id, products!inner(name, status, sort_order)")
-          .eq("tenant_id", ctx.tenant.id).eq("status", "active").eq("products.status", "active").order("sort_order")
-      : Promise.resolve({ data: [] as never[] }),
-    canOrder
-      ? supabase.from("promotions").select("id, name, kind, value, product_id, starts_on, ends_on, status").eq("tenant_id", ctx.tenant.id).eq("status", "active")
-      : Promise.resolve({ data: [] as never[] }),
+    canOrder ? loadPlanOptions(supabase, ctx.tenant.id, today) : [],
   ]);
-  // 售價跟報價一樣：有進行中的優惠就用優惠價（例：方案三原價 49,800 → 優惠價 39,990）
-  const planList = (plans ?? []).map((p) => {
-    const prod = (Array.isArray(p.products) ? p.products[0] : p.products) as { name: string; sort_order: number } | null;
-    const best = bestPromotion(p.amount as number, p.product_id as string, (promos ?? []) as Promotion[], today);
-    const price = best ? best.amount : (p.amount as number);
-    const text = best ? `${formatMoney(price)}，原價 ${formatMoney(p.amount as number)}` : formatMoney(price);
-    return { id: p.id, label: `${prod?.name ?? ""}${p.name !== "原價" ? `｜${p.name}` : ""}`, amount: price, text, sort: prod?.sort_order ?? 0 };
-  }).sort((a, b) => a.sort - b.sort);
 
   return (
     <>
@@ -94,7 +80,7 @@ export default async function NewCustomerPage({ params }: { params: Promise<{ sl
           <Section title="成交" aside="選填；選了服務內容就會同時建立案件">
             <Panel className="px-5 md:px-6 py-5">
               <div className="grid gap-3 md:grid-cols-3">
-                <PlanFields plans={planList.map((p) => ({ id: p.id, label: p.label, amountText: p.text, amountValue: moneyInputValue(p.amount) }))} />
+                <PlanFields plans={plans} />
                 <L label="簽約日"><Input name="signedOn" type="date" defaultValue={today} /></L>
               </div>
             </Panel>

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Plus } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { moduleGate } from "@/lib/module-gate";
 import { EmptyState, PageHeader, Panel, Section, StatStrip, Status, formatDate, todayTaipei } from "@/components/ui/misc";
@@ -26,10 +27,10 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   const todo = sp.todo === "unpaid" ? "unpaid" : null;
   const header = todo
     ? <div className="px-5 md:px-0"><PageHeader back={{ href: base, label: "報價與案件" }} title="待收款案件" description="還沒收齊款的進行中案件（未收款、部分收款）。點一筆記收款，處理完按返回接著下一筆。" /></div>
-    : <div className="px-5 md:px-0"><PageHeader eyebrow={gate.ctx.tenant.name} title="報價與案件" description={`報價成交後自動變成案件；新${w}在「新增${w}」選服務內容也會直接建立案件。準備期從簽約隔天起算，剩 7 天、剩 3 天、到期當天會提醒。`} /></div>;
+    : <div className="px-5 md:px-0"><PageHeader eyebrow={gate.ctx.tenant.name} title="報價與案件" description="談成了就按「新增成交案件」。準備期從簽約隔天起算，剩 7 天、剩 3 天、到期當天會提醒。"
+        actions={gate.ok ? <Link href={`${base}/new`} className="inline-flex items-center gap-1 h-11 md:h-10 px-4 rounded-full bg-foreground text-on-foreground text-[14px] font-semibold whitespace-nowrap hover:bg-primary-hover state-transition focus-ring"><Plus size={16} strokeWidth={2.5} aria-hidden="true" />新增成交案件</Link> : undefined} /></div>;
   if (!gate.ok) return (<>{header}<Panel><EmptyState title={gate.title} body={gate.body} /></Panel></>);
   const { ctx } = gate;
-  const tab = sp.tab === "quotes" ? "quotes" : sp.tab === "closed" ? "closed" : sp.tab === "prep" ? "prep" : "cases";
   const canMoney = ctx.permissions.has("revenue.manage");
   const today = todayTaipei();
   const thisMonth = today.slice(0, 7);
@@ -48,6 +49,8 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   // 進行中＝已開始營運；未進行＝還在準備期、還沒開始營運
   const running = open.filter((o) => o.started_on);
   const notStarted = open.filter((o) => !o.started_on);
+  // 沒指定分頁時看進行中；一件都沒有、但有準備中的案件（例：剛新增的），就直接看未進行，不讓人以為案件不見了
+  const tab = ["quotes", "closed", "prep", "cases"].find((k) => k === sp.tab) ?? (!running.length && notStarted.length ? "prep" : "cases");
   const left = new Map<string, number | null>();
   await Promise.all(open.filter((o) => o.due_on).map(async (o) => {
     const { data } = await supabase.rpc("prep_days_left", { p_due: o.due_on, p_mode: o.day_mode, p_holidays: o.holidays ?? [] });
@@ -84,7 +87,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
           {listed.length === 0 ? (
             todo ? <EmptyState title="沒有待收款的案件" body="進行中的案件都收齊款了。" />
               : pick ? <EmptyState title={`${monthName(pick)}沒有新簽的案件`} body="這裡看的是簽約日；取消的案件不算。" />
-              : <EmptyState title={tab === "cases" ? "目前沒有進行中的案件" : tab === "prep" ? "目前沒有準備中的案件" : "還沒有結案的案件"} body={`在「${w} → 新增${w}」選服務內容，或報價成交後，案件會自動出現在這裡。`} />
+              : <EmptyState title={tab === "cases" ? "目前沒有進行中的案件" : tab === "prep" ? "目前沒有準備中的案件" : "還沒有結案的案件"} body={"談成的案件按上方「新增成交案件」，或報價成交後會自動出現在這裡。"} />
           ) : (
             <ul className="m-0 p-0 list-none">
               {listed.map((o) => {

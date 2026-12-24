@@ -1,13 +1,15 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { redirect, RedirectType } from "next/navigation";
 import { z } from "zod";
 import { authorizeTenantAction, type TenantContext } from "@/lib/tenant";
 import { createClient } from "@/lib/supabase/server";
 import { writeAudit } from "@/lib/audit";
 import { formatMoney, parseMoney } from "@/lib/pricing";
 import type { FormResult } from "@/components/ui/action-form";
-import { parseDeliverables } from "@/lib/deliverables";
+import { resolveCasePlan, type CasePlan } from "@/lib/case-plans";
+import { customerWord } from "@/lib/industry/layout";
+import { todayTaipei } from "@/components/ui/misc";
 import { DAY_MODE, parseHolidays, type DayMode } from "./labels";
 
 /**
@@ -133,32 +135,86 @@ function parsePrep(form: FormData): { ok: true; dayMode: DayMode; holidays: stri
   return { ok: true, dayMode, holidays: dayMode === "business" ? holidays : [], serviceMonths };
 }
 
-export async function createManualOrder(_: FormResult, form: FormData): Promise<FormResult> {
+/**
+ * 新增成交案件（今日總覽、案件頁的「新增成交案件」）：一張表填完客戶、服務內容、金額、收款狀況。
+ * 全部先檢查完才開始寫入。客戶建好但案件失敗 → 回到表單並帶入那位客戶，再送一次不會多建一位。
+ */
+export async function createClosedCase(_: FormResult, form: FormData): Promise<FormResult> {
   const { slug, r } = await auth(form, "order.create");
   if (!r.ok) return { ok: false, message: r.message };
+  const { ctx } = r;
+  const w = customerWord(ctx);
+  const isNew = str(form, "customerMode") === "new";
+  let customerId = str(form, "customerId");
+  const name = str(form, "name").slice(0, 80);
+  if (isNew) {
+    const crm = await authorizeTenantAction(slug, { module: "crm" }, "crm.customer");
+    if (!crm.ok) return { ok: false, message: crm.message };
+    if (!name) return { ok: false, message: `請輸入${w}名稱` };
+  } else if (!customerId) return { ok: false, message: `請選擇${w}` };
+
+  const planId = str(form, "planId");
+  const title = str(form, "title").slice(0, 80);
+  if (!planId) return { ok: false, message: "請選擇服務內容" };
+  if (planId === "other" && !title) return { ok: false, message: "請輸入案件名稱" };
   const amount = parseMoney(str(form, "amount"));
-  if (amount === null) return { ok: false, message: "請輸入正確的金額" };
+  if (!amount) return { ok: false, message: "請輸入正確的成交金額" };
   const signedOn = str(form, "signedOn");
   if (!isDate(signedOn)) return { ok: false, message: "請選擇簽約日" };
-  const workDays = Number(str(form, "workDays") || "25");
-  if (!Number.isInteger(workDays) || workDays < 1 || workDays > 365) return { ok: false, message: "準備天數請輸入 1～365" };
-  const prep = parsePrep(form);
-  if (!prep.ok) return { ok: false, message: prep.message };
-  const deliverables = parseDeliverables(str(form, "deliverables"));
-  if (deliverables === null) return { ok: false, message: "交付內容格式：「短影音 30、圖文 30」" };
-  const supabase = await createClient();
+  const paid = str(form, "paid");
+  if (!["full", "deposit", "none"].includes(paid)) return { ok: false, message: "請選擇收款狀況" };
+  const received = paid === "full" ? amount : paid === "deposit" ? parseMoney(str(form, "received")) : 0;
+  if (paid === "deposit" && (!received || received >= amount)) return { ok: false, message: "已收金額要大於 0、小於成交金額" };
 
-  // 新客戶一律從「客戶 → 新增客戶」建立（那裡也能直接選方案建案件），這裡只選現有客戶
-  const customerId = str(form, "customerId");
-  if (!customerId) return { ok: false, message: "請選擇客戶；新客戶請先到「客戶 → 新增客戶」" };
-  const { data, error } = await supabase.rpc("create_manual_order", {
-    p_customer: customerId, p_title: str(form, "title"), p_amount: amount, p_signed_on: signedOn, p_work_days: workDays, p_deliverables: deliverables,
-    p_day_mode: prep.dayMode, p_holidays: prep.holidays, p_service_months: prep.serviceMonths,
+  const supabase = await createClient();
+  const plan: CasePlan | null = planId === "other"
+    ? { title, amount, deliverables: [], serviceMonths: null }
+    : await resolveCasePlan(supabase, ctx.tenant.id, planId, amount, signedOn);
+  if (!plan) return { ok: false, message: "找不到這個服務內容，請重新整理再選" };
+
+  if (isNew) {
+    // 已經成交，銷售階段直接放「成交」那一類
+    await supabase.rpc("ensure_default_stages", { p_tenant: ctx.tenant.id });
+    const { data: won } = await supabase.from("sales_stages").select("id").eq("tenant_id", ctx.tenant.id).eq("status", "active").eq("outcome", "won").order("sort_order").limit(1).maybeSingle();
+    const { data, error } = await supabase.from("customers").insert({
+      tenant_id: ctx.tenant.id, name, phone: str(form, "phone").slice(0, 30), stage_id: won?.id ?? null, owner_id: ctx.user.id, created_by: ctx.user.id,
+    }).select("id").single();
+    if (error || !data) return { ok: false, message: `${w}沒有建成功，請再試一次` };
+    customerId = data.id;
+    await writeAudit({ tenantId: ctx.tenant.id, actorId: ctx.user.id, actorEmail: ctx.user.email, action: "crm.customer", targetType: "customer", targetId: customerId, summary: `新增成交案件時建立${w}「${name}」` });
+  } else {
+    const { data } = await supabase.from("customers").select("id").eq("id", customerId).eq("tenant_id", ctx.tenant.id).maybeSingle();
+    if (!data) return { ok: false, message: `找不到這位${w}，請重新整理再選` };
+  }
+
+  const { data: orderId, error } = await supabase.rpc("create_manual_order", {
+    p_customer: customerId, p_title: plan.title, p_amount: plan.amount, p_signed_on: signedOn, p_work_days: 25, p_deliverables: plan.deliverables,
+    p_day_mode: "business", p_holidays: [], p_service_months: plan.serviceMonths,
   });
-  if (error || !data) return { ok: false, message: dbMessage(error, "新增案件失敗") };
-  await audit(r.ctx, "order.create", "order", data as string, `新增案件「${str(form, "title")}」${formatMoney(amount)}`);
-  revalidatePath(`/app/${slug}/order`, "layout");
-  redirect(`/app/${slug}/order/${data}`);
+  if (error || !orderId) {
+    if (isNew) redirect(`/app/${slug}/order/new?customer=${customerId}&failed=1`);
+    return { ok: false, message: dbMessage(error, "新增案件失敗") };
+  }
+  await audit(ctx, "order.create", "order", orderId as string, `新增成交案件「${plan.title}」${formatMoney(plan.amount)}`);
+
+  // 收款：先登記，有「確認收款」權限的人直接確認入帳；沒有權限就留在待確認，由老闆確認
+  let note = "created=1";
+  if (received) {
+    const { data: pay, error: pe } = await supabase.from("payments").insert({
+      tenant_id: ctx.tenant.id, order_id: orderId, kind: paid === "full" ? "full" : "deposit", method: "transfer", amount: received, paid_on: todayTaipei(), recorded_by: ctx.user.id,
+    }).select("id").single();
+    if (pe || !pay) note = "created=payfailed";
+    else {
+      await audit(ctx, "payment.create", "payment", pay.id, `登記收款 ${formatMoney(received)}（待確認）`);
+      if (ctx.permissions.has("payment.confirm")) {
+        const { data: ok } = await supabase.from("payments").update({ status: "confirmed" }).eq("id", pay.id).eq("tenant_id", ctx.tenant.id).select("id");
+        if (ok?.length) await audit(ctx, "payment.confirm", "payment", pay.id, `確認收款 ${formatMoney(received)}`);
+        else note = "created=payfailed";
+      }
+    }
+  }
+  revalidatePath(`/app/${slug}`, "layout");
+  redirect(`/app/${slug}/order/${orderId}?${note}`, RedirectType.replace);
 }
 
 export async function updateOrder(_: FormResult, form: FormData): Promise<FormResult> {

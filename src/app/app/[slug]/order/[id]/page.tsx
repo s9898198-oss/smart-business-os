@@ -18,8 +18,9 @@ import { customerWord } from "@/lib/industry/layout";
 
 const DELIVERY_KIND_LABEL: Record<string, string> = { video: "短影音", post: "圖文", other: "其他" };
 
-export default async function CasePage({ params }: { params: Promise<{ slug: string; id: string }> }) {
+export default async function CasePage({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<{ created?: string }> }) {
   const { slug, id } = await params;
+  const { created } = await searchParams;
   const gate = await moduleGate(slug, "order");
   const w = customerWord(gate.ctx); // 美業叫「顧客」，其他產業維持「客戶」（產業設定檔 apply_labels）
   const base = `/app/${slug}/order`;
@@ -97,6 +98,15 @@ export default async function CasePage({ params }: { params: Promise<{ slug: str
           description={<span><Link href={`/app/${slug}/crm/${o.customer_id}`} className="underline underline-offset-4">{c?.name}</Link>・<span className="font-mono">{o.code}</span>{o.signed_on ? `・${formatDate(o.signed_on)} 簽約` : ""}</span>}
           actions={<span className="flex items-center gap-3">{o.delivered_at ? <Status kind="ok">已結案</Status> : active ? <Status kind={due.tone}>{due.text}</Status> : null}<Status kind={st.tone}>{st.label}</Status></span>} />
       </div>
+
+      {/* 從「新增成交案件」存好後進來：告訴他建好了，收款沒記成功要說清楚 */}
+      {created ? (
+        <div className="px-5 md:px-0">
+          {created === "payfailed"
+            ? <Notice kind="warn">案件已建立，但這筆收款沒有記錄成功。請到下方「收款」再登記一次。</Notice>
+            : <Notice kind="ok">案件已建立。</Notice>}
+        </div>
+      ) : null}
 
       <StatStrip stats={[
         { label: "案件金額", value: formatMoney(o.total) },

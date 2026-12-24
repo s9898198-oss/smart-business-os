@@ -2,8 +2,7 @@
 import { useState } from "react";
 import { Input, Select } from "@/components/ui/field";
 import { L } from "@/components/ui/action-form";
-
-export type PlanOption = { id: string; label: string; amountText: string; amountValue: string };
+import type { PlanOption } from "@/lib/case-plans";
 
 /**
  * 服務內容＋成交金額：選了服務內容（商品方案），成交金額自動填入方案價格（有折扣再自己改）；

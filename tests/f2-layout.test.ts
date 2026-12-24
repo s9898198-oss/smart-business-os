@@ -73,12 +73,26 @@ function* matrix() {
   }
 }
 
+/**
+ * 業主 12/24 起的刻意差異：一般版面的手機分頁，報價試算（還沒開發的空殼）讓位給「報價與案件」、自己排到最後。
+ * 這裡把 F1 的「手機分頁＋更多」照這條規則重排，其他（桌機選單、未開通）仍要跟 F1 一模一樣。
+ */
+function f1WithQuoteDemoted(ctx: Parameters<typeof buildTenantNav>[0], solo: boolean) {
+  const f1 = buildTenantNavF1(ctx, { solo });
+  if (resolveRoleLayout(ctx) || !f1.nav.some((i) => i.icon === "quote")) return f1;
+  const icons = f1.nav.slice(1).map((i) => i.icon);
+  const order = icons.map((k) => (k === "quote" && icons.includes("order") ? "order" : k)).filter((k, i, all) => k !== "quote" && all.indexOf(k) === i);
+  const items = [...order, "quote"].map((k) => f1.nav.find((i) => i.icon === k)!);
+  const more = f1.mobileTabs.at(-1)!;
+  return { ...f1, mobileTabs: [f1.nav[0], ...items.slice(0, 3), more], moreItems: [...items.slice(3), ...f1.moreItems.slice(Math.max(0, items.length - 3))] };
+}
+
 describe("選單：F2 改讀設定檔，跟 F1 比對", () => {
-  it("非美業（含沒有設定的商家）：桌機選單、手機分頁、「更多」、未開通清單完全一樣", () => {
+  it("非美業（含沒有設定的商家）：桌機選單、未開通清單完全一樣；手機分頁與「更多」只差報價試算讓位給案件", () => {
     let n = 0;
     for (const m of matrix()) {
       if (m.isBeauty) continue;
-      expect(buildTenantNav(m.ctx, { solo: m.solo }), m.label).toEqual(buildTenantNavF1(m.ctx, { solo: m.solo }));
+      expect(buildTenantNav(m.ctx, { solo: m.solo }), m.label).toEqual(f1WithQuoteDemoted(m.ctx, m.solo));
       n++;
     }
     // 10 版非美業設定＋沒有設定 × 5 種角色 × 8 種開通組合 × 一人／多人 × 一般／平台
@@ -90,7 +104,7 @@ describe("選單：F2 改讀設定檔，跟 F1 比對", () => {
     const differences = new Set<string>();
     for (const m of matrix()) {
       if (!m.isBeauty) continue;
-      const now = buildTenantNav(m.ctx, { solo: m.solo }), f1 = buildTenantNavF1(m.ctx, { solo: m.solo });
+      const now = buildTenantNav(m.ctx, { solo: m.solo }), f1 = f1WithQuoteDemoted(m.ctx, m.solo);
       // 只抹掉「稱呼」與客戶子選單的順序，其他（項目、網址、順序、分頁、更多、未開通）都要一樣
       const norm = (x: unknown) => JSON.parse(JSON.stringify(x).replaceAll("顧客", "客戶"), (k, v) =>
         k === "children" && Array.isArray(v) && v.some((c: { href: string }) => c.href.endsWith("/crm")) ? [...v].sort((p: { href: string }, q: { href: string }) => p.href.localeCompare(q.href)) : v);
@@ -111,6 +125,25 @@ describe("選單：F2 改讀設定檔，跟 F1 比對", () => {
     expect(nav.mobileTabs.map((x) => x.label)).toEqual(["經營總覽", "預約", "新增", "顧客", "更多"]);
     expect(nav.nav.find((x) => x.label === "顧客")!.children!.map((c) => c.label)).toEqual(["顧客名單", "新增顧客", "粉專訊息"]);
     expect(nav.moreItems.slice(0, 3).map((x) => x.label)).toEqual(["服務項目", "人員與班表", "線上預約"]);
+  });
+});
+
+describe("手機底部選單：報價試算讓位給案件（業主 12/24）", () => {
+  const owner = () => roles.find((r) => r.key === "owner")!;
+  const nav = (active: string[], expired?: string[]) => buildTenantNav(makeCtx({ config: {}, perms: owner().perms, active, expired }));
+  const icons = (x: { icon: string }[]) => x.map((i) => i.icon);
+  it("報價試算、客戶、商品、案件都有開：案件在第二格，報價試算收進「更多」，電腦選單不變", () => {
+    const n = nav(["quote", "crm", "catalog", "order", "social"]);
+    expect(icons(n.mobileTabs)).toEqual(["home", "order", "crm", "catalog", "more"]);
+    expect(icons(n.moreItems)).toContain("quote");
+    expect(icons(n.moreItems)).not.toContain("order");
+    expect(icons(n.nav)).toContain("quote");
+  });
+  it("只開報價試算：還有空位，照樣看得到", () => {
+    expect(icons(nav(["quote"]).mobileTabs)).toEqual(["home", "quote", "more"]);
+  });
+  it("沒開報價試算：順序不變", () => {
+    expect(icons(nav(["crm", "catalog", "order", "social"]).mobileTabs)).toEqual(["home", "crm", "catalog", "order", "more"]);
   });
 });
 
