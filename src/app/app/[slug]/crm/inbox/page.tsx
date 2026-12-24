@@ -6,6 +6,7 @@ import { moduleGate } from "@/lib/module-gate";
 import { EmptyState, Notice, PageHeader, Panel, Section, Status, Tag, formatDateTime } from "@/components/ui/misc";
 import { Input } from "@/components/ui/field";
 import { ActionForm } from "@/components/ui/action-form";
+import { LinkPending } from "@/components/ui/link-pending";
 import { cn } from "@/lib/cn";
 import { META_PLATFORMS, inboxConfig, metaStale, syncMeta } from "@/lib/inbox/sync";
 import { setMetaSync, syncInboxNow } from "./actions";
@@ -97,7 +98,7 @@ export default async function InboxPage({ params, searchParams }: { params: Prom
           {FILTERS.map(([k, label]) => {
             const qs = new URLSearchParams({ ...(k ? { f: k } : {}), ...(q ? { q } : {}), ...(period ? { period } : {}) }).toString();
             const href = `${base}${qs ? `?${qs}` : ""}`;
-            return <Link key={k} href={href} className={cn("inline-flex items-center h-9 px-3.5 rounded-full border text-[13px] whitespace-nowrap", f === k ? "bg-foreground text-on-foreground border-foreground" : "bg-surface border-border hover:bg-hover")}>{label}</Link>;
+            return <Link key={k} href={href} className={cn("inline-flex items-center h-9 px-3.5 rounded-full border text-[13px] whitespace-nowrap", f === k ? "bg-foreground text-on-foreground border-foreground" : "bg-surface border-border hover:bg-hover")}>{label}<LinkPending /></Link>;
           })}
         </div>
         {q ? <p className="m-0 mb-2 px-5 md:px-0 text-[13px] text-muted-foreground">「{q}」：名字或內容符合的對話 {(threads ?? []).length} 串{hits !== null && hits > 150 ? "（內容符合太多，只列最近的前 150 串）" : ""}</p> : null}
