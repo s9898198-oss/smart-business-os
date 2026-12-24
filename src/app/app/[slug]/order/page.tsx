@@ -5,6 +5,7 @@ import { EmptyState, PageHeader, Panel, Section, StatStrip, Status, formatDate, 
 import { Input, Select } from "@/components/ui/field";
 import { ActionForm, L } from "@/components/ui/action-form";
 import { formatMoney } from "@/lib/pricing";
+import { LinkPending } from "@/components/ui/link-pending";
 import { cn } from "@/lib/cn";
 import { createQuote } from "./actions";
 import { ORDER_STATUS, QUOTE_STATUS, dueLabel, type Deliverable } from "./labels";
@@ -74,7 +75,7 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
   const overdue = count("overdue"), dueToday = count("today"), r3 = count("r3"), r7 = count("r7");
   const tabLink = (key: string, label: string, n: number) => (
     <Link href={`${base}?tab=${key}`} className={cn("inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border text-[13px]", !pick && tab === key ? "bg-foreground text-on-foreground border-foreground" : "bg-surface border-border hover:bg-hover")}>
-      {label}<span className="tabular-nums opacity-70">{n}</span>
+      {label}<span className="tabular-nums opacity-70">{n}</span><LinkPending />
     </Link>
   );
 

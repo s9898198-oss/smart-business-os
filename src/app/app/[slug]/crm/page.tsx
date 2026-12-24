@@ -4,6 +4,7 @@ import { moduleGate } from "@/lib/module-gate";
 import { EmptyState, PageHeader, Panel, Section, Status, formatDate, todayTaipei } from "@/components/ui/misc";
 import { Input } from "@/components/ui/field";
 import { ActionForm } from "@/components/ui/action-form";
+import { LinkPending } from "@/components/ui/link-pending";
 import { cn } from "@/lib/cn";
 import { setTaskStatus } from "./actions";
 import { dueLabel } from "../order/labels";
@@ -26,8 +27,8 @@ export default async function CrmPage({ params, searchParams }: { params: Promis
       <PageHeader eyebrow={gate.ctx.tenant.name} title={w} description="一位客人可以綁多個管道；暱稱一樣也不會被自動合併。"
         actions={gate.ok ? (
           <span className="flex flex-wrap gap-2">
-            <Link href={`${base}/new`} className="md:hidden inline-flex items-center h-10 px-4 rounded-[12px] bg-foreground text-on-foreground text-[14px] font-semibold">新增{w}</Link>
-            <Link href={`${base}/inbox`} className="md:hidden inline-flex items-center h-10 px-4 rounded-[12px] border border-border bg-surface text-[14px] font-semibold hover:bg-hover">粉專訊息</Link>
+            <Link href={`${base}/new`} className="md:hidden inline-flex items-center h-11 px-4 rounded-[12px] bg-foreground text-on-foreground text-[14px] font-semibold">新增{w}<LinkPending /></Link>
+            <Link href={`${base}/inbox`} className="md:hidden inline-flex items-center h-11 px-4 rounded-[12px] border border-border bg-surface text-[14px] font-semibold hover:bg-hover">粉專訊息<LinkPending /></Link>
           </span>
         ) : undefined} />
     </div>
@@ -89,7 +90,7 @@ export default async function CrmPage({ params, searchParams }: { params: Promis
   const stageName = new Map((stages ?? []).map((s) => [s.id, s.name]));
   const chip = (href: string, label: string, n: number | undefined, on: boolean) => (
     <Link key={href} href={href} className={cn("inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full border text-[13px] whitespace-nowrap", on ? "bg-foreground text-on-foreground border-foreground" : "bg-surface border-border hover:bg-hover")}>
-      {label}<span className={cn("tabular-nums", on ? "opacity-70" : "text-muted-foreground")}>{n ?? 0}</span>
+      {label}<span className={cn("tabular-nums", on ? "opacity-70" : "text-muted-foreground")}>{n ?? 0}</span><LinkPending />
     </Link>
   );
 

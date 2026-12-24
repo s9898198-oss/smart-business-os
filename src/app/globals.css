@@ -271,14 +271,31 @@ html[data-splash] { --splash-hold: 650ms; }
   to { color: var(--foreground); opacity: 1; filter: blur(0); transform: none; }
 }
 
-/* 回到上一頁時：剛剛點進去的那一列亮一下（灰底＋左邊一條黑線），兩秒多慢慢淡掉，讓人一眼找到 */
-[data-recall] { position: relative; animation: recall-bg 2400ms ease-out both; }
-[data-recall]::before {
+/* 回到上一頁時：剛剛點進去的那一列亮一下（灰底＋左邊一條線），兩秒多慢慢淡掉，讓人一眼找到。
+   灰底畫在蓋在上面的一層，不動元件自己的底色——直接改底色的話，白底黑字的按鈕會變成黑底黑字。 */
+[data-recall] { position: relative; }
+[data-recall=""]::before {
   content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; border-radius: 3px;
-  background: var(--foreground); animation: recall-bar 2400ms ease-out both; pointer-events: none;
+  background: var(--foreground); animation: recall-fade 2400ms ease-out both; pointer-events: none;
 }
-@keyframes recall-bg { 0%, 35% { background-color: var(--muted); } 100% { background-color: transparent; } }
-@keyframes recall-bar { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
+[data-recall=""]::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
+  background: color-mix(in srgb, var(--foreground) 6%, transparent); animation: recall-fade 2400ms ease-out both; pointer-events: none;
+}
+[data-recall="ring"] { animation: recall-ring 2400ms ease-out both; }
+@keyframes recall-fade { 0%, 45% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes recall-ring {
+  0%, 45% { outline: 2px solid var(--foreground); outline-offset: 2px; }
+  100% { outline: 2px solid transparent; outline-offset: 2px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  [data-recall] { animation: none; background-color: var(--muted); }
+  [data-recall=""]::before, [data-recall=""]::after { animation: none; }
+  [data-recall="ring"] { animation: none !important; outline: 2px solid var(--foreground); outline-offset: 2px; }
+}
+
+/* 按下去馬上有反應：手指按住時、以及等待換頁的期間（LinkPending），連結變淡 */
+main a:has([data-link-pending]) { opacity: 0.5; }
+@media (hover: none) and (pointer: coarse) {
+  main a[href]:active { opacity: 0.6; }
 }

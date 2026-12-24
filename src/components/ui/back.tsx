@@ -94,7 +94,9 @@ function recall(leftUrl: string) {
     if (r.top < 64 || r.bottom > window.innerHeight - 80) row.scrollIntoView({ block: "center", behavior: "smooth" });
     row.removeAttribute("data-recall");
     void row.offsetWidth; // 重新觸發動畫
-    row.setAttribute("data-recall", "");
+    // 整列：淡灰底＋左邊直線；單獨的小按鈕：外面一圈框（直線和灰底在白色按鈕上看不出來）
+    const small = row === a && row.offsetWidth < (document.querySelector("main")?.clientWidth ?? 0) * 0.7;
+    row.setAttribute("data-recall", small ? "ring" : "");
     window.setTimeout(() => row.removeAttribute("data-recall"), 2600);
   };
   window.setTimeout(tick, 60);
