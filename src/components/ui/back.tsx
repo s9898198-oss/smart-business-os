@@ -52,7 +52,9 @@ export function NavTrail() {
         left = last.url;
         write(list.slice(0, i + 1));
       } else {
-        write([...list, { url }]);
+        // 新增表單存好後帶 ?created= 進來：表單那一筆拿掉，按返回直接回到填表之前的頁面，不會回到空白表單（網址也是用取代的，兩邊一致）
+        const fromForm = /(^|&)created=/.test(search) && !!last && pathOf(last.url).endsWith("/new");
+        write([...(fromForm ? list.slice(0, -1) : list), { url }]);
       }
     }
     // 大標題可能晚一點才出現（先顯示骨架），多試幾次
