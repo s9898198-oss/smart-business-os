@@ -103,6 +103,19 @@ function recall(leftUrl: string) {
 }
 
 /**
+ * 標題旁的返回鍵被蓋住或滑出畫面一半以上 → 浮出返回鍵。
+ * 手機以最上面那條商家名稱列（data-topbar，含瀏海高度）的下緣為準；電腦沒有那條列，以畫面頂端往下 64px 為準。
+ */
+export function shouldFloat(el: Element): boolean {
+  const bar = document.querySelector("[data-topbar]");
+  const barRect = bar?.getBoundingClientRect();
+  const cover = barRect && barRect.height > 0 ? barRect.bottom : 64;
+  const r = el.getBoundingClientRect();
+  if (r.height === 0) return false; // 還沒排版或被藏起來
+  return r.top + r.height / 2 < cover;
+}
+
+/**
  * 返回鍵：每個子頁面標題上方都有。手機、電腦都一樣的位置，拇指點得到（44px 高）。
  * fallback：沒有上一頁時要回去的地方（這一頁的上一層），以及它的名字。
  */
@@ -123,14 +136,31 @@ export function BackLink({ href, label }: { href: string; label: string }) {
   const name = prev ? (prev.title ?? "上一頁") : label;
   // 往下滑、標題旁的返回鍵看不到時，左上角浮出同一個返回鍵（長頁面也一鍵回去）
   // 手機（業主 12/14：浮動返回鍵會遮住文字）：縮成圓形小按鈕，放進最上面那條商家名稱列（蓋在商家標誌上），不再蓋到頁面內容
+  // 業主 12/15：手機慢慢往下滑時返回鍵會消失（快滑正常）。原因：以前只在標題旁返回鍵「剛離開畫面」那一刻判斷一次，
+  // 慢慢滑時那一刻它還沒完全滑出頂端，判斷成不用浮出，之後就不會再判斷。現在每一次捲動都重新看位置。
   const ref = useRef<HTMLAnchorElement>(null);
   const [floating, setFloating] = useState(false);
   useEffect(() => {
     const el = ref.current;
-    if (!el || typeof IntersectionObserver === "undefined") return;
-    const io = new IntersectionObserver(([e]) => setFloating(!e.isIntersecting && e.boundingClientRect.top < 0), { rootMargin: "-64px 0px 0px 0px" });
-    io.observe(el);
-    return () => io.disconnect();
+    if (!el) return;
+    let frame = 0;
+    const check = () => {
+      frame = 0;
+      setFloating(shouldFloat(el));
+    };
+    const schedule = () => { if (!frame) frame = window.requestAnimationFrame(check); };
+    check();
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule, { passive: true });
+    // 版面變動（圖片、資料晚一點載入）沒有捲動也要重新看
+    const io = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(schedule, { threshold: [0, 0.5, 1] });
+    io?.observe(el);
+    return () => {
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      io?.disconnect();
+      if (frame) window.cancelAnimationFrame(frame);
+    };
   }, []);
   const onClick = (e: React.MouseEvent) => {
     if (!prev || e.metaKey || e.ctrlKey || e.shiftKey) return;
