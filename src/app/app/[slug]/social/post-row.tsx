@@ -1,5 +1,5 @@
 import { Status, formatDateTime } from "@/components/ui/misc";
-import { taipeiDay } from "@/lib/social/alerts";
+import { postState, taipeiDay } from "@/lib/social/alerts";
 import type { CaseTarget } from "@/lib/social/case-posts";
 import { ActionForm } from "@/components/ui/action-form";
 import { retryPost } from "./retry-action";
@@ -34,7 +34,8 @@ export function PostRow({ p, targets, accName, serviceEnd, retrySlug }: { p: Row
       </span>
       <div className="flex flex-wrap items-center gap-2 md:justify-end">
         {beyond ? <Status kind="danger">超過服務期</Status> : null}
-        {p.missing_since ? <Status kind="warn">平台上找不到</Status> : null}
+        {p.missing_since ? postState({ ...p, targets }) === "done" ? <Status kind="muted">平台紀錄已移除，仍算已發布</Status>
+          : <Status kind="warn">平台上找不到，待核對</Status> : null}
         {p.overdue ? <Status kind="warn">時間過了還沒回報結果</Status> : null}
         <Status kind={st.tone}>{st.label}</Status>
         {p.provider === "postforme" && !p.missing_since && targets.map(t => {

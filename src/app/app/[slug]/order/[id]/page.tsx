@@ -142,7 +142,7 @@ export default async function CasePage({ params, searchParams }: { params: Promi
         <Panel>
           {(socialAccs ?? []).length ? (
             <p className="m-0 px-5 md:px-6 pt-4 text-[13px] text-muted-foreground">
-              圖文從<Link href={`/app/${slug}/social`} className="underline underline-offset-4">社群排程</Link>自動算：{(socialAccs ?? []).map((a) => a.username).join("、")}。服務期內的貼文才算，一篇投多個帳號只算一篇；平台回報發布成功才算完成。
+              圖文從<Link href={`/app/${slug}/social`} className="underline underline-offset-4">社群排程</Link>自動算：{(socialAccs ?? []).map((a) => a.username).join("、")}。服務期內的貼文才算，一篇投多個帳號只算一篇；平台回報發布成功才算完成，之後被刪除也照算；還沒發布就在平台上找不到的不算，列為待核對。
             </p>
           ) : null}
           {needsAccount ? (
@@ -207,6 +207,7 @@ export default async function CasePage({ params, searchParams }: { params: Promi
                 {social.upcoming.length ? <Status kind="muted">待發 {social.upcoming.length}</Status> : null}
                 {social.alert.beyond ? <Status kind="danger">{social.alert.beyond} 篇排到服務期之後</Status> : null}
                 {social.alert.shortfall ? <Status kind="danger">還差 {social.alert.shortfall} 篇</Status> : null}
+                {social.alert.missing ? <Status kind="warn">{social.alert.missing} 篇待核對（平台上找不到，沒算進已排）</Status> : null}
                 {social.alert.failed ? <Status kind="danger">{social.alert.failed} 篇發布失敗</Status> : null}
               </span>
               <span className="text-[13px] text-muted-foreground">

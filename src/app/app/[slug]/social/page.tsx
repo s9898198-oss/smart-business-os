@@ -4,12 +4,12 @@ import { moduleGate } from "@/lib/module-gate";
 import { EmptyState, Notice, PageHeader, Panel, Section, StatStrip, Status, formatDate, formatDateTime, todayTaipei } from "@/components/ui/misc";
 import { Select } from "@/components/ui/field";
 import { ActionForm } from "@/components/ui/action-form";
-import { caseAlert, postTarget, taipeiDay } from "@/lib/social/alerts";
+import { postState, taipeiDay } from "@/lib/social/alerts";
 import { PROVIDERS, socialConfig } from "@/lib/social/sync";
 import { syncSocialOnOpen } from "@/lib/social/sync-on-open";
 import { linkAccount, setProviderSync, syncNow } from "./actions";
 import { PROVIDER, PostRow } from "./post-row";
-import type { CaseTarget } from "@/lib/social/case-posts";
+import { loadCaseSocial, type CaseTarget } from "@/lib/social/case-posts";
 
 type Acc = { id: string; provider: string; platform: string; username: string; status: string; order_id: string | null; missing_since: string | null; last_synced_at: string | null };
 type Post = { id: string; provider: string; caption: string; scheduled_at: string | null; status: string; missing_since: string | null; social_post_targets: CaseTarget[] };
@@ -52,19 +52,20 @@ export default async function SocialPage({ params }: { params: Promise<{ slug: s
   };
   const latest = (p: string) => (runs ?? []).find((r) => r.provider === p);
 
-  // 每個案件：綁定帳號的貼文（一篇投多帳號只算一篇）
+  // 每個案件：跟案件頁同一套算法（一篇投多帳號只算一篇）
+  const social = await loadCaseSocial(supabase, ctx.tenant.id, (orders ?? []).map((o) => ({ id: o.id, service_end_on: o.service_end_on, due_on: o.due_on, deliverables: (o.order_deliverables ?? []) as { label: string; target_qty: number }[] })));
   const caseRows = (orders ?? []).map((o) => {
-    const linked = accs.filter((a) => a.order_id === o.id);
-    if (!linked.length) return null;
-    const list = linked.flatMap((a) => postsByAcc.get(a.id) ?? []);
-    const target = postTarget((o.order_deliverables ?? []) as { label: string; target_qty: number }[]);
-    return { o, linked, target, a: caseAlert({ id: o.id, service_end_on: o.service_end_on, due_on: o.due_on, target }, list) };
+    const so = social.get(o.id);
+    return so ? { o, linked: so.accounts, target: so.target, a: so.alert } : null;
   }).filter((x): x is NonNullable<typeof x> => !!x);
-  const warnings = caseRows.filter((r) => r.a.beyond || r.a.shortfall || r.a.failed);
+  const warnings = caseRows.filter((r) => r.a.beyond || r.a.shortfall || r.a.failed || r.a.missing);
 
   const upcoming = ps.filter((p) => p.scheduled_at && taipeiDay(p.scheduled_at) >= today && !p.missing_since && ["scheduled", "processing"].includes(p.status)).slice(0, 15);
-  const problems = ps.filter((p) => ["failed", "partial", "unknown"].includes(p.status) || p.missing_since).slice(-15).reverse();
-  const count = (s: string) => ps.filter((p) => p.status === s && !p.missing_since).length;
+  // 已發布成功、後來平台上找不到的照算已發布；還沒發布就找不到的才是待核對
+  const lost = (p: Post) => postState({ ...p, targets: p.social_post_targets }) === "missing";
+  const problems = ps.filter((p) => ["failed", "partial", "unknown"].includes(p.status) || lost(p)).slice(-15).reverse();
+  const count = (s: string) => ps.filter((p) => p.status === s && (!p.missing_since || s === "published")).length;
+  const toCheck = ps.filter((p) => (p.status === "unknown" && !p.missing_since) || lost(p)).length;
 
   return (
     <>
@@ -107,10 +108,10 @@ export default async function SocialPage({ params }: { params: Promise<{ slug: s
         { label: "已排程", value: count("scheduled") + count("processing") },
         { label: "已發布", value: count("published") },
         { label: "失敗／部分失敗", value: count("failed") + count("partial"), tone: count("failed") + count("partial") ? "danger" : undefined },
-        { label: "待核對", value: count("unknown") + ps.filter((p) => p.missing_since).length, tone: count("unknown") ? "warn" : undefined },
+        { label: "待核對", value: toCheck, tone: toCheck ? "warn" : undefined },
       ]} />
 
-      <Section title="案件提醒" aside="排超過服務期、篇數不夠、發布失敗">
+      <Section title="案件提醒" aside="排超過服務期、篇數不夠、待核對、發布失敗">
         <Panel>
           {!caseRows.length ? <EmptyState title="還沒有帳號綁定案件" body="在下方「帳號」把每個帳號選到對應的案件，就會開始檢查排程有沒有超過服務期、篇數夠不夠。" /> : (
             <ul className="m-0 p-0 list-none">
@@ -123,8 +124,9 @@ export default async function SocialPage({ params }: { params: Promise<{ slug: s
                   <span className="flex flex-wrap items-center gap-x-3 gap-y-1 md:justify-end text-[14px]">
                     {a.beyond ? <Status kind="danger">{a.beyond} 篇排到服務期之後</Status> : null}
                     {a.shortfall ? <Status kind="danger">服務期內只排了 {a.planned}／{target}</Status> : null}
+                    {a.missing ? <Status kind="warn">{a.missing} 篇待核對（平台上找不到，沒算進已排）</Status> : null}
                     {a.failed ? <Status kind="danger">{a.failed} 篇發布失敗</Status> : null}
-                    {!a.beyond && !a.shortfall && !a.failed ? <Status kind="ok">已排 {a.planned}{target ? `／${target}` : ""}・已發布 {a.published}</Status> : null}
+                    {!a.beyond && !a.shortfall && !a.failed && !a.missing ? <Status kind="ok">已排 {a.planned}{target ? `／${target}` : ""}・已發布 {a.published}</Status> : null}
                   </span>
                 </li>
               ))}
@@ -141,7 +143,7 @@ export default async function SocialPage({ params }: { params: Promise<{ slug: s
               {accs.map((a) => {
                 const list = postsByAcc.get(a.id) ?? [];
                 const pub = list.filter((p) => p.status === "published").length;
-                const sch = list.filter((p) => ["scheduled", "processing"].includes(p.status)).length;
+                const sch = list.filter((p) => ["scheduled", "processing"].includes(p.status) && !p.missing_since).length;
                 const fail = list.filter((p) => p.social_post_targets.some((t) => t.account_id === a.id && t.result === "failed")).length;
                 return (
                   <li key={a.id} className="border-b border-border last:border-b-0 px-5 md:px-6 py-3.5 grid gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,18rem)] md:items-center">
