@@ -42,7 +42,8 @@ export async function syncProvider(admin: SupabaseClient, tenantId: string, prov
     const snap: RemoteSnapshot = provider === "postforme" ? await readPostForMe(key, fetcher) : await readBuffer(key, fetcher);
     await saveSnapshot(admin, tenantId, provider, snap, run!.started_at as string);
     // 綁了帳號的案件：交付數字跟著重算（圖文＝服務期內的貼文）
-    await admin.rpc("refresh_tenant_delivery", { p_tenant: tenantId });
+    const { error: refreshError } = await admin.rpc("refresh_tenant_delivery", { p_tenant: tenantId });
+    if (refreshError) throw new Error(refreshError.message);
     await finish({ ok: true, accounts: snap.accounts.length, posts: snap.posts.length });
     return { ok: true, accounts: snap.accounts.length, posts: snap.posts.length };
   } catch (e) {

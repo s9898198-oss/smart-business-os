@@ -104,9 +104,10 @@ export default async function OrderPage({ params, searchParams }: { params: Prom
                           {[...((o.order_deliverables ?? []) as Deliverable[]).map((d) => `${d.label} 已發 ${d.done_qty}／${d.target_qty}`), o.service_end_on ? `${formatDate(o.service_end_on)} 合作截止` : ""].filter(Boolean).join("・") || o.code}
                         </span>
                         {unlinked(o) ? <span><Status kind="warn">還沒對應社群帳號，發布了也不會算進來</Status></span> : null}
-                        {social.get(o.id)?.alert.beyond || social.get(o.id)?.alert.failed ? (
+                        {social.get(o.id)?.alert.beyond || social.get(o.id)?.alert.failed || social.get(o.id)?.alert.missing ? (
                           <span className="flex flex-wrap gap-x-3 gap-y-0.5">
                             {social.get(o.id)!.alert.beyond ? <Status kind="danger">{social.get(o.id)!.alert.beyond} 篇排到合作截止之後</Status> : null}
+                            {social.get(o.id)!.alert.missing ? <Status kind="warn">{social.get(o.id)!.alert.missing} 篇貼文待核對{social.get(o.id)!.alert.shortfall ? `，還差 ${social.get(o.id)!.alert.shortfall} 篇` : ""}</Status> : null}
                             {social.get(o.id)!.alert.failed ? <Status kind="danger">{social.get(o.id)!.alert.failed} 篇發布失敗</Status> : null}
                           </span>
                         ) : null}

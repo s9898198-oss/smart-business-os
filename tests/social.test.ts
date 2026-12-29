@@ -149,7 +149,7 @@ describe("案件提醒", () => {
       { id: "4", scheduled_at: "2027-01-01T11:10:00Z", status: "draft" },        // 草稿不算
     ];
     expect(caseAlert({ id: orderA, service_end_on: o!.service_end_on, due_on: o!.due_on, target: 30 }, posts))
-      .toEqual({ beyond: 1, planned: 2, published: 0, failed: 1, shortfall: 28, lastAt: "2027-04-07" });
+      .toEqual({ beyond: 1, planned: 2, published: 0, missing: 0, failed: 1, shortfall: 28, lastAt: "2027-04-07" });
   });
   it("台灣時間跨日：3/9 晚上 11 點（UTC 15:00）算 3/9，不算超出", () => {
     expect(caseAlert({ id: "x", service_end_on: "2027-03-09", due_on: null, target: 1 }, [{ id: "a", scheduled_at: "2027-03-09T15:00:00Z", status: "scheduled" }]).beyond).toBe(0);

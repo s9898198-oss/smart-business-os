@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { caseAlert, postTarget, type CaseAlert } from "./alerts";
+import { caseAlert, postTarget, taipeiDay, type CaseAlert } from "./alerts";
 
 /**
  * 案件追蹤裡的社群發布狀況（業主 2026-12-12：「案件追蹤裡面要有我的社群發布狀況」）。
@@ -22,13 +22,15 @@ export type CaseSocial = {
 };
 
 type RawPost = Omit<CasePost, "targets" | "overdue">;
+type ItemRow = { order_id: string; delivered_on: string | null };
 type TargetRow = CaseTarget & { social_posts: RawPost | RawPost[] | null };
 
+const PAGE = 1000;
 const WAITING = new Set(["scheduled", "processing"]);
 const at = (p: CasePost) => (p.scheduled_at ? Date.parse(p.scheduled_at) : 0);
 
 /** 把投放結果整理成每個案件的貼文清單與提醒（純函式，方便測試） */
-export function buildCaseSocial(order: CaseOrder, accounts: CaseAccount[], rows: TargetRow[], now: Date = new Date()): CaseSocial {
+export function buildCaseSocial(order: CaseOrder, accounts: CaseAccount[], rows: TargetRow[], now: Date = new Date(), items: ItemRow[] = []): CaseSocial {
   const mine = new Set(accounts.map((a) => a.id));
   const byPost = new Map<string, CasePost>();
   for (const r of rows) {
@@ -45,7 +47,10 @@ export function buildCaseSocial(order: CaseOrder, accounts: CaseAccount[], rows:
   // 時間過了一小時還是「已排程／發布中」：平台還沒回報結果（或同步暫停了），要去看一下
   for (const p of posts) p.overdue = WAITING.has(p.status) && !p.missing_since && !!p.scheduled_at && at(p) < t - 3600_000;
   const target = postTarget(order.deliverables);
-  const alert = caseAlert({ id: order.id, service_end_on: order.service_end_on, due_on: order.due_on, target }, posts);
+  const handed = items.filter((i) => i.order_id === order.id && i.delivered_on && (!order.service_end_on || i.delivered_on <= order.service_end_on));
+  const alert = caseAlert({ id: order.id, service_end_on: order.service_end_on, due_on: order.due_on, target }, posts, {
+    planned: handed.length, done: handed.filter((i) => i.delivered_on! <= taipeiDay(now.toISOString())).length,
+  });
   const isUpcoming = (p: CasePost) => WAITING.has(p.status) && !p.missing_since && !!p.scheduled_at && at(p) >= t;
   const upcoming = posts.filter(isUpcoming);
   const past = posts.filter((p) => !isUpcoming(p)).reverse();
@@ -62,15 +67,27 @@ export async function loadCaseSocial(supabase: SupabaseClient, tenantId: string,
   if (!accounts.length) return out;
   const rows: TargetRow[] = [];
   const ids = accounts.map((a) => a.id);
-  for (let i = 0; i < ids.length; i += 100) {
-    const { data } = await supabase.from("social_post_targets")
+  // 資料庫一次最多回 1000 列，要分頁讀完；中途讀不到就停下來，不拿半套資料算篇數
+  for (let i = 0; i < ids.length; i += 100) for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase.from("social_post_targets")
       .select("account_id, result, error, platform_url, last_synced_at, social_post_retries(id, created_at), social_posts(id, provider, caption, scheduled_at, status, missing_since)")
-      .eq("tenant_id", tenantId).in("account_id", ids.slice(i, i + 100)).limit(5000);
+      .eq("tenant_id", tenantId).in("account_id", ids.slice(i, i + 100)).order("id").range(from, from + PAGE - 1);
+    if (error) throw new Error(`讀取社群發布狀況失敗：${error.message}`);
     rows.push(...((data ?? []) as unknown as TargetRow[]));
+    if ((data ?? []).length < PAGE) break;
+  }
+  const items: ItemRow[] = [];
+  const caseIds = [...new Set(accounts.map((a) => a.order_id!))];
+  for (let i = 0; i < caseIds.length; i += 100) for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase.from("delivery_items").select("order_id, delivered_on")
+      .eq("tenant_id", tenantId).eq("kind", "post").not("delivered_on", "is", null).in("order_id", caseIds.slice(i, i + 100)).order("id").range(from, from + PAGE - 1);
+    if (error) throw new Error(`讀取交付紀錄失敗：${error.message}`);
+    items.push(...((data ?? []) as ItemRow[]));
+    if ((data ?? []).length < PAGE) break;
   }
   for (const o of orders) {
     const own = accounts.filter((a) => a.order_id === o.id);
-    if (own.length) out.set(o.id, buildCaseSocial(o, own, rows, now));
+    if (own.length) out.set(o.id, buildCaseSocial(o, own, rows, now, items));
   }
   return out;
 }

@@ -56,16 +56,20 @@ async function pfmGet(fetcher: FetchLike, key: string, path: string, sleep: Slee
   }
 }
 
-async function pfmList(fetcher: FetchLike, key: string, path: string, sleep: Sleep, max = 5000): Promise<Record<string, unknown>[]> {
+async function pfmList(fetcher: FetchLike, key: string, path: string, sleep: Sleep, max = 20000): Promise<Record<string, unknown>[]> {
   const out: Record<string, unknown>[] = [];
   let offset = 0;
   for (;;) {
     const page = await pfmGet(fetcher, key, `${path}?limit=100&offset=${offset}`, sleep);
-    const rows = Array.isArray(page.data) ? (page.data as Record<string, unknown>[]) : [];
+    // 沒讀完整就停下來：少掉的貼文不能當成「平台上找不到」
+    if (!Array.isArray(page.data)) throw new ProviderError("Post for Me 回傳的清單不完整，先保留上次的資料");
+    const rows = page.data as Record<string, unknown>[];
     out.push(...rows);
     offset += rows.length;
-    const total = Number((page.meta as { total?: number } | undefined)?.total ?? 0);
-    if (!rows.length || offset >= total || offset >= max) break;
+    const meta = (page.meta as { total?: number } | undefined)?.total;
+    const total = Number(meta ?? NaN);
+    if (Number.isNaN(total) ? rows.length < 100 : offset >= total) break;
+    if (!rows.length || offset >= max) throw new ProviderError(`Post for Me 的清單沒有讀完（${offset}／${Number.isNaN(total) ? "?" : total}），先保留上次的資料`);
   }
   return out;
 }
@@ -79,7 +83,7 @@ async function pfmResults(fetcher: FetchLike, key: string, processed: number, sl
   const byPost = new Map<string, Record<string, unknown>[]>();
   const seen = new Set<string>();
   let total = processed;
-  for (let offset = 0; offset < total && offset < 5000; offset += 100) {
+  for (let offset = 0; offset < total && offset < 20000; offset += 100) {
     const page = await pfmGet(fetcher, key, `/social-post-results?limit=100&offset=${offset}`, sleep);
     for (const r of Array.isArray(page.data) ? (page.data as Record<string, unknown>[]) : []) {
       const post = str(r.post_id, 200);
@@ -172,8 +176,10 @@ export async function readBuffer(key: string, fetcher: FetchLike = fetch as unkn
     for (let i = 0; i < 100; i++) {
       const after: string = cursor ? `, after: ${JSON.stringify(cursor)}` : "";
       const page = (await bufferQuery(fetcher, key, `query { posts(first: 100, input: { organizationId: ${JSON.stringify(org.id)} }${after}) { edges { node { id text dueAt channelId status } } pageInfo { hasNextPage endCursor } } }`)).posts as
-        { edges?: { node?: { id?: string; text?: string; dueAt?: string; channelId?: string; status?: string } }[]; pageInfo?: { hasNextPage?: boolean; endCursor?: string } };
-      for (const e of page.edges ?? []) {
+        undefined | { edges?: { node?: { id?: string; text?: string; dueAt?: string; channelId?: string; status?: string } }[]; pageInfo?: { hasNextPage?: boolean; endCursor?: string } };
+      // 沒讀完整就停下來：少掉的貼文不能當成「平台上找不到」
+      if (!Array.isArray(page?.edges)) throw new ProviderError("Buffer 回傳的貼文清單不完整，先保留上次的資料");
+      for (const e of page.edges) {
         const n = e.node ?? {};
         if (!n.id || posts.some((x) => x.externalId === n.id)) continue;
         const raw = str(n.status, 40).toLowerCase();
@@ -183,8 +189,9 @@ export async function readBuffer(key: string, fetcher: FetchLike = fetch as unkn
           targets: n.channelId ? [{ accountId: str(n.channelId, 200), result: status === "published" ? "success" : status === "failed" ? "failed" : "pending", platformPostId: "", platformUrl: "", error: status === "failed" ? "Buffer 回報 error（通常是頻道授權失效）" : "" }] : [],
         });
       }
-      cursor = page.pageInfo?.endCursor ?? null;
-      if (!page.pageInfo?.hasNextPage || !cursor) break;
+      if (!page.pageInfo?.hasNextPage) break;
+      cursor = page.pageInfo.endCursor ?? null;
+      if (!cursor || i === 99) throw new ProviderError("Buffer 的貼文清單沒有讀完，先保留上次的資料");
     }
   }
   return { accounts, posts };
