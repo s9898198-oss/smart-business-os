@@ -26,9 +26,9 @@ function fakeFetch(routes: Record<string, unknown>): FetchLike {
 
 const pfmRoutes = (extraPosts: unknown[] = []) => ({
   "/social-accounts": { data: [{ id: "spc_toy", platform: "instagram", username: "bugu_planet", status: "connected", external_id: "" }, { id: "spc_car", platform: "instagram", username: "b263097", status: "connected" }], meta: { total: 2 } },
-  "/social-post-results?post_id=sp_done": { data: [
-    { social_account_id: "spc_toy", success: true, error: null, platform_data: { id: "ig_1", url: "https://instagram.com/p/1" } },
-    { social_account_id: "spc_car", success: false, error: { message: "token expired" }, platform_data: {} },
+  "/social-post-results": { data: [
+    { id: "r1", post_id: "sp_done", social_account_id: "spc_toy", success: true, error: null, platform_data: { id: "ig_1", url: "https://instagram.com/p/1" } },
+    { id: "r2", post_id: "sp_done", social_account_id: "spc_car", success: false, error: { message: "token expired" }, platform_data: {} },
   ], meta: { total: 2 } },
   "/social-posts": { data: [
     { id: "sp_done", caption: "第一篇", status: "processed", scheduled_at: "2026-12-10T11:10:00Z", social_accounts: [{ id: "spc_toy" }, { id: "spc_car" }] },

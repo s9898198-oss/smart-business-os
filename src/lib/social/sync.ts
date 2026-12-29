@@ -75,11 +75,12 @@ export async function syncEnabled(admin: SupabaseClient, tenantId: string, trigg
 
 /**
  * 距離上次同步超過 minutes 分鐘才跑（開頁面時自動更新用）。
- * 上次是額度用完（429）的話，至少隔 6 小時才再自動試，避免一直打、把額度耗得更兇。
+ * Buffer 上次是額度用完（429）的話，至少隔 6 小時才再自動試，避免一直打、把額度耗得更兇。
+ * Post for Me 的限制是每分鐘計算，過一分鐘就恢復，照一般間隔重試即可。
  */
 export async function isStale(admin: SupabaseClient, tenantId: string, provider: Provider, minutes = 10): Promise<boolean> {
   const { data } = await admin.from("social_sync_runs").select("started_at, ok, error").eq("tenant_id", tenantId).eq("provider", provider).order("started_at", { ascending: false }).limit(1).maybeSingle();
   if (!data) return true;
-  const wait = data.ok === false && String(data.error ?? "").includes("429") ? Math.max(minutes, 360) : minutes;
+  const wait = provider === "buffer" && data.ok === false && String(data.error ?? "").includes("429") ? Math.max(minutes, 360) : minutes;
   return Date.now() - new Date(data.started_at as string).getTime() > wait * 60_000;
 }
