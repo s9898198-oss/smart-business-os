@@ -195,6 +195,7 @@ export const EN: Record<string, string> = {
   "還沒有訊息": "No messages yet",
   "同步或匯入後會出現在這裡。": "Messages appear here after they are received.",
   "（圖片、貼圖或附件）": "(image, sticker or attachment)",
+  "這則訊息已收回": "This message was unsent",
   "・系統自動送出": " · sent automatically",
   "追蹤": "Follow-up",
   "儲存": "Save",

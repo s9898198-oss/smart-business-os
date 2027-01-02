@@ -135,6 +135,13 @@ describe("基本元件", () => {
       ] }],
     });
     expect(ev.map((e) => [e.mid, e.contactId, e.direction, e.body])).toEqual([["m1", "cust", "in", "請問價格"], ["m2", "cust", "out", "您好"], ["m3", "cust", "in", "（圖片）"]]);
+    const recalled = parseInstagramWebhook({ object: "instagram", entry: [{ id: "acc", messaging: [
+      { sender: { id: "cust" }, recipient: { id: "acc" }, timestamp: 1765500180000, message: { mid: "m4", is_deleted: true } },
+      { sender: { id: "acc" }, recipient: { id: "cust" }, message: { mid: "m2", is_deleted: true, is_echo: true } },
+      { sender: { id: "acc" }, recipient: { id: "cust" }, message: { mid: "m5", is_deleted: true } },
+      { recipient: { id: "acc" }, message: { mid: "m6", is_deleted: true } },
+    ] }] });
+    expect(recalled).toEqual({ events: [], untimed: [], recalls: ["m4", "m2", "m5"].map((mid) => ({ accountId: "acc", contactId: "cust", mid })) });
     expect(parseInstagramPayload({ object: "page", entry: [{ id: "acc", messaging: [{ sender: { id: "x" }, message: { mid: "z", text: "hi" } }] }] })).toEqual([]);
   });
 });
@@ -642,5 +649,71 @@ describe("加密金鑰格式", () => {
     for (const k of [b64, hex, phrase]) expect(decryptSecret(encryptSecret("tok", k), k)).toBe("tok");
     expect(() => decryptSecret(encryptSecret("tok", phrase), phrase + "x")).toThrow();
     expect(() => encryptSecret("tok", "short")).toThrow();
+  });
+});
+
+describe("收回訊息", () => {
+  const unsend = (account: string, from: string, mid: string, byShop = false) => ({
+    object: "instagram",
+    entry: [{ id: account, time: now(), messaging: [{ sender: { id: byShop ? account : from }, recipient: { id: byShop ? from : account }, timestamp: now(), message: { mid, is_deleted: true } }] }],
+  });
+  let tR: string;
+  const IG_R = IG_A + "9", run = (p: unknown) => processInstagramWebhook(admin, p, { fetcher: liveMeta() });
+  const thread = async (c: string) => (await admin.from("inbox_threads").select("id, last_preview, last_direction, last_message_at, last_in_at, message_count").eq("tenant_id", tR).eq("contact_external_id", uniq(c)).maybeSingle()).data;
+  const message = async (mid: string, t = tR) => (await admin.from("inbox_messages").select("body, deleted_at, direction").eq("tenant_id", t).eq("external_id", uniq(mid)).maybeSingle()).data;
+
+  beforeAll(async () => {
+    tR = (await admin.from("tenants").insert({ name: "ig-r", slug: uniq("ig-r"), industry_key: "marketing_social" }).select("id").single()).data!.id;
+    await admin.from("tenant_entitlements").insert({ tenant_id: tR, module_key: "crm", expires_on: taipeiDate(365) });
+    await saveConnection(admin, { userId: uA, provider: "instagram", tokenExpiresAt: null, dataAccessExpiresAt: null, scopes: [], tenantId: tR, accountId: IG_R, accountName: "shop_r", businessId: "100", configId: "cfg_test", token: "EAAtokenRRRR9999" });
+    grants.set("EAAtokenRRRR9999", { business: "100", accounts: [IG_R] });
+  });
+
+  it("客人收回最後一則 → 內容刪掉、列表改顯示前一則、不算在等回覆；重送原訊息或收回都不會寫回來", async () => {
+    const first = dm(IG_R, uniq("un1"), uniq("un1_out"), "您好", now(), true), secret = dm(IG_R, uniq("un1"), uniq("un1_in"), "打錯的內容", now() + 1000);
+    await run(first); await run(secret);
+    expect(await thread("un1")).toMatchObject({ last_preview: "打錯的內容", last_direction: "in" });
+    expect((await run(unsend(IG_R, uniq("un1"), uniq("un1_in")))).recalled).toBe(1);
+    expect(await message("un1_in")).toMatchObject({ body: "", direction: "in", deleted_at: expect.any(String) });
+    expect(await thread("un1")).toMatchObject({ last_preview: "您好", last_direction: "out", last_in_at: null, message_count: 2 });
+    expect((await run(secret)).saved).toBe(0);
+    expect((await run(unsend(IG_R, uniq("un1"), uniq("un1_in")))).recalled).toBe(0);
+    expect((await message("un1_in"))!.body).toBe("");
+  });
+
+  it("商家自己收回也一樣；整串都收回時保留時間，預覽與方向清空", async () => {
+    await run(dm(IG_R, uniq("un2"), uniq("un2_out"), "報價錯了", now(), true));
+    await run(unsend(IG_R, uniq("un2"), uniq("un2_out"), true));
+    expect(await message("un2_out")).toMatchObject({ body: "", direction: "out" });
+    expect(await thread("un2")).toMatchObject({ last_preview: "", last_direction: null, last_message_at: expect.any(String), message_count: 1 });
+  });
+
+  it("收回比原訊息早到、或原訊息還在待處理區 → 內容不會存進來", async () => {
+    await run(unsend(IG_R, uniq("un3"), uniq("un3_in")));
+    expect((await run(dm(IG_R, uniq("un3"), uniq("un3_in"), "晚到的原文", now()))).saved).toBe(0);
+    expect(await thread("un3")).toBeNull();
+    grants.set("EAAtokenRRRR9999", "down");
+    await run(dm(IG_R, uniq("un3"), uniq("un3_wait"), "等待中的原文", now()));
+    expect(await queueRow(uniq("un3_wait"))).toBeTruthy();
+    grants.set("EAAtokenRRRR9999", { business: "100", accounts: [IG_R] });
+    await run(unsend(IG_R, uniq("un3"), uniq("un3_wait")));
+    expect(await queueRow(uniq("un3_wait"))).toBeNull();
+    expect(await message("un3_wait")).toBeNull();
+  });
+
+  it("處理到一半（已取出、向 Meta 確認中）剛好收回 → 也不會存進來", async () => {
+    const r = await processInstagramWebhook(admin, dm(IG_R, uniq("un4"), uniq("un4_in"), "處理中的原文", now()), {
+      fetcher: liveMeta(async () => { await admin.rpc("ig_recall_message", { p_account: IG_R, p_contact: uniq("un4"), p_mid: uniq("un4_in") }); }),
+    });
+    expect(r.saved).toBe(0);
+    expect(await message("un4_in")).toBeNull();
+  });
+
+  it("聯絡人不符不會動到別人的訊息；登入者不能呼叫收回、看不到收回紀錄", async () => {
+    await run(dm(IG_R, uniq("un5"), uniq("un5_in"), "保留", now()));
+    expect((await run(unsend(IG_R, uniq("someone_else"), uniq("un5_in")))).recalled).toBe(0);
+    expect((await message("un5_in"))!.body).toBe("保留");
+    expect((await ownerA.rpc("ig_recall_message", { p_account: IG_R, p_contact: uniq("un5"), p_mid: uniq("un5_in") })).error).toBeTruthy();
+    expect((await ownerA.from("ig_recalled_messages").select("mid")).data ?? []).toEqual([]);
   });
 });

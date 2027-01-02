@@ -30,7 +30,7 @@ export default async function InboxThreadPage({ params, searchParams }: { params
     .eq("tenant_id", t).eq("id", id).maybeSingle();
   if (!th) notFound();
   const all = sp.all === "1";
-  let mq = supabase.from("inbox_messages").select("id, direction, body, sent_at, by_system").eq("tenant_id", t).eq("thread_id", id).order("sent_at", { ascending: false }).order("created_at", { ascending: false });
+  let mq = supabase.from("inbox_messages").select("id, direction, body, sent_at, by_system, deleted_at").eq("tenant_id", t).eq("thread_id", id).order("sent_at", { ascending: false }).order("created_at", { ascending: false });
   if (!all) mq = mq.limit(PAGE);
   const [{ data: msgsDesc }, { data: customers }] = await Promise.all([
     mq,
@@ -67,7 +67,7 @@ export default async function InboxThreadPage({ params, searchParams }: { params
                       {g.items.map((m) => (
                         <li key={m.id} className={cn("flex flex-col max-w-[85%] md:max-w-[75%]", m.direction === "out" ? "self-end items-end" : "self-start items-start")}>
                           <span className={cn("px-3.5 py-2 rounded-[16px] text-[15px] leading-relaxed whitespace-pre-wrap break-words", m.direction === "out" ? "bg-foreground text-on-foreground" : "bg-hover text-foreground")}>
-                            {m.body || <span className="opacity-70">{tr("（圖片、貼圖或附件）")}</span>}
+                            {m.deleted_at ? <span className="opacity-70 italic">{tr("這則訊息已收回")}</span> : m.body || <span className="opacity-70">{tr("（圖片、貼圖或附件）")}</span>}
                           </span>
                           <span className="text-[11px] text-muted-foreground tabular-nums mt-0.5">{formatTime(m.sent_at)}{m.by_system ? tr("・系統自動送出") : ""}</span>
                         </li>
