@@ -2,6 +2,7 @@
 import { useActionState, useEffect, useRef, type ReactNode } from "react";
 import { SubmitButton } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
+import { useT } from "@/components/lang";
 
 export type FormResult = { ok: boolean; message: string } | undefined;
 
@@ -12,6 +13,7 @@ export function ActionForm({ action, hidden, children, submit, kind = "secondary
   action: Action; hidden: Record<string, string>; children?: ReactNode; submit: string; kind?: "primary" | "secondary" | "ghost" | "danger";
   resetOnSuccess?: boolean; className?: string; inline?: boolean;
 }) {
+  const t = useT();
   const [state, run] = useActionState(action, undefined);
   const ref = useRef<HTMLFormElement>(null);
   useEffect(() => { if (state?.ok && resetOnSuccess) ref.current?.reset(); }, [state, resetOnSuccess]);
@@ -22,7 +24,7 @@ export function ActionForm({ action, hidden, children, submit, kind = "secondary
         {children}
         <div className={inline ? "" : "flex"}><SubmitButton kind={kind}>{submit}</SubmitButton></div>
       </div>
-      {state ? <p role="status" className={`m-0 text-[13px] ${state.ok ? "text-ok" : "text-danger"}`}>{state.message}</p> : null}
+      {state ? <p role="status" className={`m-0 text-[13px] ${state.ok ? "text-ok" : "text-danger"}`}>{t(state.message)}</p> : null}
     </form>
   );
 }

@@ -14,6 +14,8 @@ import { ImportPanel } from "./import-panel";
 import { PLATFORM_LABEL, STAGE_LABEL } from "./labels";
 import { customerWord } from "@/lib/industry/layout";
 import { InboxVolumeSection } from "@/components/inbox-volume";
+import { translator } from "@/lib/i18n";
+import { getLang } from "@/lib/i18n/server";
 import { loadInboxVolume } from "@/lib/inbox/volume";
 
 const FILTERS = [
@@ -25,10 +27,12 @@ export default async function InboxPage({ params, searchParams }: { params: Prom
   const { slug } = await params;
   const sp = await searchParams;
   const gate = await moduleGate(slug, "crm");
-  const w = customerWord(gate.ctx); // 美業叫「顧客」，其他產業維持「客戶」（產業設定檔 apply_labels）
+  const lang = await getLang();
+  const tr = translator(lang);
+  const w = tr(customerWord(gate.ctx)); // 美業叫「顧客」，其他產業維持「客戶」（產業設定檔 apply_labels）
   const base = `/app/${slug}/crm/inbox`;
-  const header = <div className="px-5 md:px-0"><PageHeader eyebrow={gate.ctx.tenant.name} title="粉專訊息" description="FB、IG 私訊。這一版只讀：不會從 BOS 回覆或追訪客人，回覆請照舊在均祐企業或 Meta 收件匣。" actions={<Link href={`/app/${slug}/crm`} className="inline-flex items-center h-10 px-4 rounded-[12px] border border-border bg-surface text-[14px] font-semibold hover:bg-hover">回客戶</Link>} /></div>;
-  if (!gate.ok) return (<>{header}<Panel><EmptyState title={gate.title} body={gate.body} /></Panel></>);
+  const header = <div className="px-5 md:px-0"><PageHeader eyebrow={gate.ctx.tenant.name} title={tr("粉專訊息")} description={tr("FB、IG 私訊。這一版只讀：不會從 BOS 回覆或追訪客人，回覆請照舊在均祐企業或 Meta 收件匣。")} actions={<Link href={`/app/${slug}/crm`} className="inline-flex items-center h-10 px-4 rounded-[12px] border border-border bg-surface text-[14px] font-semibold hover:bg-hover">{tr("回客戶")}</Link>} /></div>;
+  if (!gate.ok) return (<>{header}<Panel><EmptyState title={tr(gate.title)} body={tr(gate.body)} /></Panel></>);
   const { ctx } = gate;
   const cfg = inboxConfig();
   const mine = cfg.tenantSlug === ctx.tenant.slug;
@@ -82,28 +86,28 @@ export default async function InboxPage({ params, searchParams }: { params: Prom
   return (
     <>
       {header}
-      {igLink ? <div className="px-5 md:px-0"><Notice kind={igLink.status === "connected" ? "ok" : "warn"}>IG @{igLink.account_name} {igLink.status === "connected" ? "已連結，新私訊會即時進來" : "連線失效，請老闆到「串接管理」重新授權"}</Notice></div>
-        : !mine ? <div className="px-5 md:px-0"><Notice kind="info">還沒接上 IG 私訊。{ctx.permissions.has("integrations.manage") ? <>到 <Link href={`/app/${slug}/integrations`} className="underline">串接管理</Link> 按「連結 Instagram」就能開始接收。</> : "請老闆到「串接管理」連結 Instagram。"}</Notice></div> : null}
+      {igLink ? <div className="px-5 md:px-0"><Notice kind={igLink.status === "connected" ? "ok" : "warn"}>IG @{igLink.account_name} {tr(igLink.status === "connected" ? "已連結，新私訊會即時進來" : "連線失效，請老闆到「串接管理」重新授權")}</Notice></div>
+        : !mine ? <div className="px-5 md:px-0"><Notice kind="info">{tr("還沒接上 IG 私訊。")}{ctx.permissions.has("integrations.manage") ? <>{tr("到")} <Link href={`/app/${slug}/integrations`} className="underline">{tr("串接管理")}</Link> {tr("按「連結 Instagram」就能開始接收。")}</> : tr("請老闆到「串接管理」連結 Instagram。")}</Notice></div> : null}
 
-      {volume ? <InboxVolumeSection volume={volume} slug={slug} canOrders={canOrders} inboxQuery={Object.fromEntries(Object.entries({ f, q }).filter(([, v]) => v))} /> : null}
+      {volume ? <InboxVolumeSection volume={volume} slug={slug} canOrders={canOrders} lang={lang} inboxQuery={Object.fromEntries(Object.entries({ f, q }).filter(([, v]) => v))} /> : null}
 
-      <Section title="對話">
+      <Section title={tr("對話")}>
         <form className="flex gap-2 px-5 md:px-0 mb-3" action={base}>
           {f ? <input type="hidden" name="f" value={f} /> : null}
           {period ? <input type="hidden" name="period" value={period} /> : null}
-          <Input name="q" defaultValue={q} placeholder="搜尋名字或對話內容" aria-label="搜尋" className="max-w-sm" />
-          <button className="h-11 px-4 rounded-[12px] border border-border bg-surface text-[14px] font-semibold hover:bg-hover">搜尋</button>
+          <Input name="q" defaultValue={q} placeholder={tr("搜尋名字或對話內容")} aria-label={tr("搜尋")} className="max-w-sm" />
+          <button className="h-11 px-4 rounded-[12px] border border-border bg-surface text-[14px] font-semibold hover:bg-hover">{tr("搜尋")}</button>
         </form>
         <div className="flex gap-2 overflow-x-auto px-5 md:px-0 pb-2">
           {FILTERS.map(([k, label]) => {
             const qs = new URLSearchParams({ ...(k ? { f: k } : {}), ...(q ? { q } : {}), ...(period ? { period } : {}) }).toString();
             const href = `${base}${qs ? `?${qs}` : ""}`;
-            return <Link key={k} href={href} className={cn("inline-flex items-center h-9 px-3.5 rounded-full border text-[13px] whitespace-nowrap", f === k ? "bg-foreground text-on-foreground border-foreground" : "bg-surface border-border hover:bg-hover")}>{label}<LinkPending /></Link>;
+            return <Link key={k} href={href} className={cn("inline-flex items-center h-9 px-3.5 rounded-full border text-[13px] whitespace-nowrap", f === k ? "bg-foreground text-on-foreground border-foreground" : "bg-surface border-border hover:bg-hover")}>{tr(label)}<LinkPending /></Link>;
           })}
         </div>
-        {q ? <p className="m-0 mb-2 px-5 md:px-0 text-[13px] text-muted-foreground">「{q}」：名字或內容符合的對話 {(threads ?? []).length} 串{hits !== null && hits > 150 ? "（內容符合太多，只列最近的前 150 串）" : ""}</p> : null}
+        {q ? <p className="m-0 mb-2 px-5 md:px-0 text-[13px] text-muted-foreground">{tr("「{q}」：名字或內容符合的對話 {n} 串", { q, n: (threads ?? []).length })}{hits !== null && hits > 150 ? tr("（內容符合太多，只列最近的前 150 串）") : ""}</p> : null}
         <Panel>
-          {!(threads ?? []).length ? <EmptyState title={q || f ? "沒有符合的對話" : "還沒有對話"} body={q || f ? "換個條件試試看。" : "到「串接管理」連結 Instagram，客人傳來的新私訊就會出現在這裡。"} /> : (
+          {!(threads ?? []).length ? <EmptyState title={tr(q || f ? "沒有符合的對話" : "還沒有對話")} body={tr(q || f ? "換個條件試試看。" : "到「串接管理」連結 Instagram，客人傳來的新私訊就會出現在這裡。")} /> : (
             <ul className="m-0 p-0 list-none">
               {(threads ?? []).map((x) => {
                 const c = (Array.isArray(x.customers) ? x.customers[0] : x.customers) as { name: string } | null;
@@ -113,18 +117,18 @@ export default async function InboxPage({ params, searchParams }: { params: Prom
                     <Link href={`${base}/${x.id}`} className="grid gap-1 px-5 md:px-6 py-3 hover:bg-hover md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
                       <span className="flex flex-col gap-0.5 min-w-0">
                         <span className="flex items-center gap-2 min-w-0">
-                          <span className="font-medium truncate">{x.contact_name || "（沒有名稱）"}</span>
+                          <span className="font-medium truncate">{x.contact_name || tr("（沒有名稱）")}</span>
                           <Tag>{PLATFORM_LABEL[x.platform]}</Tag>
-                          {c ? <span className="text-[13px] text-muted-foreground truncate">{w}：{c.name}</span> : null}
+                          {c ? <span className="text-[13px] text-muted-foreground truncate">{w}{tr("：")}{c.name}</span> : null}
                         </span>
-                        <span className="text-[13px] text-muted-foreground truncate">{x.last_direction === "out" ? "我們：" : ""}{x.last_preview || "（沒有文字，可能是圖片或貼圖）"}</span>
+                        <span className="text-[13px] text-muted-foreground truncate">{x.last_direction === "out" ? tr("我們：") : ""}{x.last_preview || tr("（沒有文字，可能是圖片或貼圖）")}</span>
                       </span>
                       <span className="flex flex-wrap items-center gap-x-3 gap-y-1 md:justify-end text-[13px]">
-                        {waitingNow ? <Status kind="warn">客人在等回覆</Status> : null}
-                        {x.stage !== "open" ? <Status kind={x.stage === "won" ? "ok" : "muted"}>{STAGE_LABEL[x.stage]}</Status> : null}
-                        {x.quoted_at ? <Status kind="ink">已報價</Status> : null}
-                        {x.handoff_at ? <Status kind="danger">轉真人</Status> : null}
-                        <span className="text-muted-foreground tabular-nums">{x.last_message_at ? formatDateTime(x.last_message_at) : ""}・{x.message_count} 則</span>
+                        {waitingNow ? <Status kind="warn">{tr("客人在等回覆")}</Status> : null}
+                        {x.stage !== "open" ? <Status kind={x.stage === "won" ? "ok" : "muted"}>{tr(STAGE_LABEL[x.stage])}</Status> : null}
+                        {x.quoted_at ? <Status kind="ink">{tr("已報價")}</Status> : null}
+                        {x.handoff_at ? <Status kind="danger">{tr("轉真人")}</Status> : null}
+                        <span className="text-muted-foreground tabular-nums">{x.last_message_at ? formatDateTime(x.last_message_at) : ""}・{tr("{n} 則", { n: x.message_count })}</span>
                       </span>
                     </Link>
                   </li>
@@ -135,7 +139,7 @@ export default async function InboxPage({ params, searchParams }: { params: Prom
         </Panel>
       </Section>
 
-      <Section title="同步狀態" aside="打開同步的平台，打開這頁時超過 2 分鐘會自動讀新訊息">
+      <Section title={tr("同步狀態")} aside={tr("打開同步的平台，打開這頁時超過 2 分鐘會自動讀新訊息")}>
         <Panel className="px-5 md:px-6 py-4">
           <ul className="m-0 p-0 list-none grid gap-3 text-[14px]">
             {META_PLATFORMS.map((p) => {
@@ -144,20 +148,20 @@ export default async function InboxPage({ params, searchParams }: { params: Prom
               return (
                 <li key={p} className="grid gap-2 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
                   <span className="flex flex-col gap-0.5 min-w-0">
-                    <span className="flex flex-wrap items-center gap-2"><span className="font-medium">{p === "facebook" ? "FB 粉專私訊" : "IG 私訊"}</span>{on ? <Status kind="ok">同步中</Status> : <Status kind="muted">已暫停同步</Status>}</span>
-                    {!on ? <span className="text-[13px] text-muted-foreground">不會連到 Meta 讀這個平台，已經讀進來的對話都保留</span>
-                      : !r ? <span className="text-[13px] text-muted-foreground">{cfg.token && mine ? "還沒同步過" : "未設定權杖"}</span>
+                    <span className="flex flex-wrap items-center gap-2"><span className="font-medium">{tr(p === "facebook" ? "FB 粉專私訊" : "IG 私訊")}</span>{on ? <Status kind="ok">{tr("同步中")}</Status> : <Status kind="muted">{tr("已暫停同步")}</Status>}</span>
+                    {!on ? <span className="text-[13px] text-muted-foreground">{tr("不會連到 Meta 讀這個平台，已經讀進來的對話都保留")}</span>
+                      : !r ? <span className="text-[13px] text-muted-foreground">{tr(cfg.token && mine ? "還沒同步過" : "未設定權杖")}</span>
                       : r.ok ? <span className="text-[13px] text-muted-foreground">最新同步 {formatDateTime(r.finished_at ?? r.started_at)}・新增 {r.messages_added} 則{r.note ? `・${r.note}` : ""}</span>
                       : <span className="text-[13px] text-danger">{formatDateTime(r.started_at)} 同步失敗：{r.error}</span>}
                   </span>
-                  {canSwitch ? <ActionForm action={setMetaSync} hidden={{ slug, provider: p, on: on ? "0" : "1" }} submit={on ? "暫停同步" : "開啟同步"} inline /> : null}
+                  {canSwitch ? <ActionForm action={setMetaSync} hidden={{ slug, provider: p, on: on ? "0" : "1" }} submit={tr(on ? "暫停同步" : "開啟同步")} inline /> : null}
                 </li>
               );
             })}
             {lastFail && !lastFail.ok && (!latest("meta", "facebook") || lastFail.started_at > latest("meta", "facebook")!.started_at) ? <li><Status kind="danger">{formatDateTime(lastFail.started_at)} 同步失敗：{lastFail.error}</Status></li> : null}
             <li className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-medium">均祐企業舊對話</span>
-              {legacy ? <span className="text-muted-foreground">{formatDateTime(legacy.started_at)} 匯入・{legacy.note}{legacy.cutoff ? `・資料到 ${formatDateTime(legacy.cutoff)}` : ""}</span> : <Status kind="muted">還沒匯入</Status>}
+              <span className="font-medium">{tr("均祐企業舊對話")}</span>
+              {legacy ? <span className="text-muted-foreground">{formatDateTime(legacy.started_at)} 匯入・{legacy.note}{legacy.cutoff ? `・資料到 ${formatDateTime(legacy.cutoff)}` : ""}</span> : <Status kind="muted">{tr("還沒匯入")}</Status>}
             </li>
           </ul>
           {mine && cfg.token && META_PLATFORMS.some(isOn) ? <div className="mt-3"><ActionForm action={syncInboxNow} hidden={{ slug }} submit="立即同步（只讀）" /></div> : null}

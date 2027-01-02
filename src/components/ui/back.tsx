@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronLeft } from "lucide-react";
+import { useT } from "@/components/lang";
 
 /**
  * 返回鍵＋「剛剛點的是哪一個」（業主 12/13：點進去後要有返回鍵，不要一直從左邊選單按回去；回來後要找得到剛剛點的東西）。
@@ -109,6 +110,7 @@ function recall(leftUrl: string) {
  * fallback：沒有上一頁時要回去的地方（這一頁的上一層），以及它的名字。
  */
 export function BackLink({ href, label }: { href: string; label: string }) {
+  const t = useT();
   const router = useRouter();
   const pathname = usePathname();
   // 伺服器上沒有走過的紀錄 → 先顯示上一層；瀏覽器上換成真正的上一頁
@@ -122,7 +124,7 @@ export function BackLink({ href, label }: { href: string; label: string }) {
   }, [raw, pathname]);
 
   const to = prev?.url ?? href;
-  const name = prev ? (prev.title ?? "上一頁") : label;
+  const name = prev ? (prev.title ?? t("上一頁")) : label;
   // 往下滑、標題旁的返回鍵看不到時，左上角浮出同一個返回鍵（長頁面也一鍵回去）
   // 手機（業主 12/14：浮動返回鍵會遮住文字）：縮成圓形小按鈕，放進最上面那條商家名稱列（蓋在商家標誌上），不再蓋到頁面內容
   const ref = useRef<HTMLAnchorElement>(null);
@@ -143,7 +145,7 @@ export function BackLink({ href, label }: { href: string; label: string }) {
     if (idx === list.length - 2 && window.history.length > 1) router.back();
     else router.push(prev.url);
   };
-  const text = `返回${name}`;
+  const text = t("返回{name}", { name });
   return (
     <>
       <Link

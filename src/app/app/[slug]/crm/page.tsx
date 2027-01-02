@@ -8,13 +8,16 @@ import { LinkPending } from "@/components/ui/link-pending";
 import { cn } from "@/lib/cn";
 import { setTaskStatus } from "./actions";
 import { dueLabel } from "../order/labels";
+import { translator } from "@/lib/i18n";
+import { getLang } from "@/lib/i18n/server";
 import { customerWord } from "@/lib/industry/layout";
 
 export default async function CrmPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ q?: string; stage?: string; archived?: string; todo?: string; from?: string }> }) {
   const { slug } = await params;
   const sp = await searchParams;
   const gate = await moduleGate(slug, "crm");
-  const w = customerWord(gate.ctx); // 美業叫「顧客」，其他產業維持「客戶」（產業設定檔 apply_labels）
+  const tr = translator(await getLang());
+  const w = tr(customerWord(gate.ctx)); // 美業叫「顧客」，其他產業維持「客戶」（產業設定檔 apply_labels）
   const base = `/app/${slug}/crm`;
   // 業主 12/13：點待處理「今天要追蹤」→ 只列出要追蹤的客人，返回回到原本那頁（報價與案件或今日總覽）
   const todo = sp.todo === "followup";
@@ -24,16 +27,16 @@ export default async function CrmPage({ params, searchParams }: { params: Promis
     </div>
   ) : (
     <div className="px-5 md:px-0">
-      <PageHeader eyebrow={gate.ctx.tenant.name} title={w} description="一位客人可以綁多個管道；暱稱一樣也不會被自動合併。"
+      <PageHeader eyebrow={gate.ctx.tenant.name} title={w} description={tr("一位客人可以綁多個管道；暱稱一樣也不會被自動合併。")}
         actions={gate.ok ? (
           <span className="flex flex-wrap gap-2">
-            <Link href={`${base}/new`} className="md:hidden inline-flex items-center h-11 px-4 rounded-[12px] bg-foreground text-on-foreground text-[14px] font-semibold">新增{w}<LinkPending /></Link>
-            <Link href={`${base}/inbox`} className="md:hidden inline-flex items-center h-11 px-4 rounded-[12px] border border-border bg-surface text-[14px] font-semibold hover:bg-hover">粉專訊息<LinkPending /></Link>
+            <Link href={`${base}/new`} className="md:hidden inline-flex items-center h-11 px-4 rounded-[12px] bg-foreground text-on-foreground text-[14px] font-semibold">{tr("新增{w}", { w })}<LinkPending /></Link>
+            <Link href={`${base}/inbox`} className="md:hidden inline-flex items-center h-11 px-4 rounded-[12px] border border-border bg-surface text-[14px] font-semibold hover:bg-hover">{tr("粉專訊息")}<LinkPending /></Link>
           </span>
         ) : undefined} />
     </div>
   );
-  if (!gate.ok) return (<>{header}<Panel><EmptyState title={gate.title} body={gate.body} /></Panel></>);
+  if (!gate.ok) return (<>{header}<Panel><EmptyState title={tr(gate.title)} body={tr(gate.body)} /></Panel></>);
   const { ctx } = gate;
   const supabase = await createClient();
   await supabase.rpc("ensure_default_stages", { p_tenant: ctx.tenant.id });
@@ -127,19 +130,19 @@ export default async function CrmPage({ params, searchParams }: { params: Promis
 
       {followups}
 
-      <Section title={`${w}名單`}>
+      <Section title={tr("{w}名單", { w })}>
         <div className="flex gap-2 overflow-x-auto px-5 md:px-0 pb-1">
-          {chip(base, "全部", allActive?.length, !sp.stage && sp.archived !== "1")}
-          {(stages ?? []).map((s) => chip(`${base}?stage=${s.id}`, s.name, counts.get(s.id), sp.stage === s.id))}
-          {chip(`${base}?archived=1`, "已封存", undefined, sp.archived === "1")}
+          {chip(base, tr("全部"), allActive?.length, !sp.stage && sp.archived !== "1")}
+          {(stages ?? []).map((s) => chip(`${base}?stage=${s.id}`, tr(s.name), counts.get(s.id), sp.stage === s.id))}
+          {chip(`${base}?archived=1`, tr("已封存"), undefined, sp.archived === "1")}
         </div>
         <form className="flex gap-2 px-5 md:px-0" action={base}>
           {sp.stage ? <input type="hidden" name="stage" value={sp.stage} /> : null}
-          <Input name="q" defaultValue={q} placeholder="搜尋姓名、公司、電話、Email" aria-label={`搜尋${w}`} />
+          <Input name="q" defaultValue={q} placeholder={tr("搜尋姓名、公司、電話、Email")} aria-label={tr("搜尋{w}", { w })} />
         </form>
         <Panel>
           {(customers ?? []).length === 0 ? (
-            <EmptyState title={q || sp.stage ? `找不到符合的${w}` : `還沒有${w}`} body={q || sp.stage ? "換個關鍵字或階段試試看。" : `按「新增${w}」建立第一位${w}。在 LINE 或 IG 問過價的人都可以先建進來。`} />
+            <EmptyState title={q || sp.stage ? tr("找不到符合的{w}", { w }) : tr("還沒有{w}", { w })} body={q || sp.stage ? tr("換個關鍵字或階段試試看。") : tr("按「新增{w}」建立第一位{w}。在 LINE 或 IG 問過價的人都可以先建進來。", { w })} />
           ) : (
             <ul className="m-0 p-0 list-none">
               {(customers ?? []).map((c) => (
@@ -152,7 +155,7 @@ export default async function CrmPage({ params, searchParams }: { params: Promis
                     <span>{(() => {
                       const cs = caseStatus(c.id);
                       if (cs) return <Status kind={cs.tone}>{cs.text}</Status>;
-                      return c.stage_id ? <Status kind="ink">{stageName.get(c.stage_id) ?? "—"}</Status> : <Status kind="muted">未設定階段</Status>;
+                      return c.stage_id ? <Status kind="ink">{tr(stageName.get(c.stage_id) ?? "—")}</Status> : <Status kind="muted">{tr("未設定階段")}</Status>;
                     })()}</span>
                   </Link>
                 </li>
