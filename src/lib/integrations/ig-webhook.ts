@@ -13,6 +13,7 @@ import { findByAccount, getToken, markError, stopReceiving, verifyGrant, type In
  *   * 同一則訊息（mid）只記一次：Meta 重送、同時送兩次都不會重複
  *   * 新的人傳訊息 → 自動建立客戶（商家可關掉）
  *   * 商家自己在 IG App 回覆的訊息（回聲 is_echo）記成「我們傳的」→ 用來判斷客人是否還在等回覆
+ *   * 傳訊人在 IG 收回訊息 → BOS 也把內容刪掉，只留「這則訊息已收回」
  *   * 不在伺服器紀錄（log）裡留下訊息內容或權杖
  */
 export function verifySignature(raw: string, header: string | null, secret: string): boolean {
@@ -46,25 +47,29 @@ export function messageSentAt(raw: unknown, nowMs = Date.now()): string | null {
   return new Date(ms).toISOString();
 }
 
-export type ParsedWebhook = { events: IgEvent[]; untimed: { accountId: string; count: number }[] };
+/** 收回訊息的通知：只有編號，沒有內容 */
+export type IgRecall = { accountId: string; contactId: string; mid: string };
+export type ParsedWebhook = { events: IgEvent[]; recalls: IgRecall[]; untimed: { accountId: string; count: number }[] };
 
 /**
- * 把 Meta 的通知整理成一則一則訊息；已讀、按讚、刪除等不是新訊息的通知略過。
+ * 把 Meta 的通知整理成一則一則訊息；已讀、按讚等不是訊息的通知略過；收回（is_deleted）另外放在 recalls。
  * 無法確認原始發送時間的私訊不放進 events（不存、不建客戶），只依 IG 帳號計數在 untimed。
  */
 export function parseInstagramWebhook(payload: unknown, nowMs = Date.now()): ParsedWebhook {
   const p = payload as { object?: string; entry?: { id?: string; time?: number; messaging?: Messaging[] }[] };
-  if (!p || p.object !== "instagram" || !Array.isArray(p.entry)) return { events: [], untimed: [] };
+  if (!p || p.object !== "instagram" || !Array.isArray(p.entry)) return { events: [], recalls: [], untimed: [] };
   const out: IgEvent[] = [];
+  const recalls: IgRecall[] = [];
   const untimed = new Map<string, number>();
   for (const entry of p.entry) {
     const account = String(entry?.id ?? "");
     for (const m of entry?.messaging ?? []) {
       const msg = m.message;
-      if (!account || !msg?.mid || msg.is_deleted) continue;
-      const echo = !!msg.is_echo;
+      if (!account || !msg?.mid) continue;
+      const echo = !!msg.is_echo || (!!msg.is_deleted && m.sender?.id === account);   // 商家自己收回時可能沒有 is_echo
       const contact = String((echo ? m.recipient?.id : m.sender?.id) ?? "");
       if (!contact || contact === account) continue;
+      if (msg.is_deleted) { recalls.push({ accountId: account, contactId: contact, mid: msg.mid }); continue; }
       const sentAt = messageSentAt(m.timestamp, nowMs);
       if (!sentAt) { untimed.set(account, (untimed.get(account) ?? 0) + 1); continue; }
       const text = (msg.text ?? "").trim();
@@ -76,7 +81,7 @@ export function parseInstagramWebhook(payload: unknown, nowMs = Date.now()): Par
       });
     }
   }
-  return { events: out, untimed: [...untimed].map(([accountId, count]) => ({ accountId, count })) };
+  return { events: out, recalls, untimed: [...untimed].map(([accountId, count]) => ({ accountId, count })) };
 }
 export const parseInstagramPayload = (payload: unknown, nowMs?: number): IgEvent[] => parseInstagramWebhook(payload, nowMs).events;
 
@@ -86,6 +91,17 @@ export async function noteUntimed(admin: SupabaseClient, untimed: ParsedWebhook[
     const it = await findByAccount(admin, "instagram", accountId);
     if (it) await markError(admin, it, `有 ${count} 則 IG 私訊缺少原始發送時間，為了避免存錯商家而沒有存入，請到 IG App 查看`);
   }
+}
+
+/** 傳訊人收回訊息：把待處理區與已存的內容刪掉，之後重送也不會寫回來。失敗要丟出錯誤，讓 Meta 重送這次收回。 */
+export async function recallMessages(admin: SupabaseClient, recalls: IgRecall[]): Promise<number> {
+  let n = 0;
+  for (const r of recalls) {
+    const { data, error } = await admin.rpc("ig_recall_message", { p_account: r.accountId.slice(0, 100), p_contact: r.contactId.slice(0, 100), p_mid: r.mid.slice(0, 300) });
+    if (error) throw new Error("無法處理收回的訊息");
+    n += Number(data ?? 0);
+  }
+  return n;
 }
 
 /** 放進待處理區（同一個 IG 帳號的同一則 mid 只放一次）。只有這一步失敗才回 500 讓 Meta 重送。 */
@@ -196,14 +212,15 @@ export async function processQueue(admin: SupabaseClient, opts: { fetcher?: IgFe
   return res;
 }
 
-export type WebhookResult = { events: number; queued: number; untimed: number } & ProcessResult;
+export type WebhookResult = { events: number; queued: number; recalled: number; untimed: number } & ProcessResult;
 
 /** 收到通知：解析 → 放進待處理區 → 處理這幾個 IG 帳號的待處理私訊（測試與排程共用） */
 export async function processInstagramWebhook(admin: SupabaseClient, payload: unknown, opts: { fetcher?: IgFetch; now?: Date } = {}): Promise<WebhookResult> {
-  const { events, untimed } = parseInstagramWebhook(payload);
+  const { events, recalls, untimed } = parseInstagramWebhook(payload);
   const queued = await enqueueEvents(admin, events);
+  const recalled = await recallMessages(admin, recalls);
   await noteUntimed(admin, untimed);
   const accounts = [...new Set(events.map((e) => e.accountId))];
   const r = accounts.length ? await processQueue(admin, { ...opts, accounts }) : { saved: 0, tooOld: 0, discarded: 0, pending: 0, revoked: 0, rerouted: 0 };
-  return { events: events.length, queued, untimed: untimed.reduce((n, u) => n + u.count, 0), ...r };
+  return { events: events.length, queued, recalled, untimed: untimed.reduce((n, u) => n + u.count, 0), ...r };
 }

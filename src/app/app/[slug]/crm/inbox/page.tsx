@@ -121,7 +121,7 @@ export default async function InboxPage({ params, searchParams }: { params: Prom
                           <Tag>{PLATFORM_LABEL[x.platform]}</Tag>
                           {c ? <span className="text-[13px] text-muted-foreground truncate">{w}{tr("：")}{c.name}</span> : null}
                         </span>
-                        <span className="text-[13px] text-muted-foreground truncate">{x.last_direction === "out" ? tr("我們：") : ""}{x.last_preview || tr("（沒有文字，可能是圖片或貼圖）")}</span>
+                        <span className="text-[13px] text-muted-foreground truncate">{x.last_direction === "out" ? tr("我們：") : ""}{x.last_preview || tr(!x.last_direction && x.message_count ? "這則訊息已收回" : "（沒有文字，可能是圖片或貼圖）")}</span>
                       </span>
                       <span className="flex flex-wrap items-center gap-x-3 gap-y-1 md:justify-end text-[13px]">
                         {waitingNow ? <Status kind="warn">{tr("客人在等回覆")}</Status> : null}
