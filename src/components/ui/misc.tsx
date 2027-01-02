@@ -3,6 +3,7 @@ import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type { ReactNode } from "react";
 import { BackLink } from "./back";
+import { translator, type Lang } from "@/lib/i18n";
 
 /**
  * 頁面標題。子頁面給 back（這一頁的上一層），標題上方會出現返回鍵：
@@ -173,9 +174,10 @@ export function formatTime(iso: string) {
 export function dayKey(iso: string) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei" }).format(new Date(iso));
 }
-export function dayLabel(key: string, today = todayTaipei()) {
+export function dayLabel(key: string, today = todayTaipei(), lang: Lang = "zh") {
   const d = new Date(key + "T00:00:00+08:00");
   const diff = Math.round((new Date(today + "T00:00:00+08:00").getTime() - d.getTime()) / 86400000);
-  const base = new Intl.DateTimeFormat("zh-TW", { timeZone: "Asia/Taipei", month: "long", day: "numeric", weekday: "short" }).format(d);
-  return diff === 0 ? `今天・${base}` : diff === 1 ? `昨天・${base}` : base;
+  const base = new Intl.DateTimeFormat(lang === "en" ? "en-US" : "zh-TW", { timeZone: "Asia/Taipei", month: "long", day: "numeric", weekday: "short" }).format(d);
+  const t = translator(lang);
+  return diff === 0 ? `${t("今天")}・${base}` : diff === 1 ? `${t("昨天")}・${base}` : base;
 }

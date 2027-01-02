@@ -2,6 +2,7 @@
 import { Moon, Sun } from "lucide-react";
 import { useSyncExternalStore } from "react";
 import { cn } from "@/lib/cn";
+import { useT } from "@/components/lang";
 import { THEME_KEY as KEY } from "@/components/theme-script";
 
 /**
@@ -35,9 +36,10 @@ function set(theme: Theme) {
 }
 
 export function ThemeToggle({ withLabel, className }: { withLabel?: boolean; className?: string }) {
+  const t = useT();
   const theme = useSyncExternalStore(subscribe, current, () => "light" as Theme);
   const next: Theme = theme === "dark" ? "light" : "dark";
-  const label = next === "dark" ? "切換深色" : "切換淺色";
+  const label = t(next === "dark" ? "切換深色" : "切換淺色");
   const Icon = next === "dark" ? Moon : Sun;
   return (
     <button

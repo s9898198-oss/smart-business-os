@@ -14,6 +14,7 @@ import { UserAvatar } from "@/components/ui/identity";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { BrandMark } from "@/components/brand";
 import { NavTrail } from "@/components/ui/back";
+import { useT } from "@/components/lang";
 
 const ICONS: Record<string, LucideIcon> = {
   home: Home, booking: CalendarDays, quote: Calculator, order: ClipboardList, line_confirm: Wallet, social: Megaphone, catalog: TagIcon, crm: Contact, knowledge: BookOpen,
@@ -132,6 +133,7 @@ export function Shell({
   canSwitch?: boolean;
   children: React.ReactNode;
 }) {
+  const t = useT();
   const pathname = usePathname();
   const { phase, refresh } = useRefresh();
 
@@ -139,7 +141,7 @@ export function Shell({
     <div className="min-h-dvh md:flex" data-phase={phase}>
       <Suspense fallback={null}><NavTrail /></Suspense>
       {/* 電腦版：左側導覽 */}
-      <nav aria-label="主選單" className="hidden md:flex w-[248px] shrink-0 flex-col bg-sidebar sticky top-0 h-dvh">
+      <nav aria-label={t("主選單")} className="hidden md:flex w-[248px] shrink-0 flex-col bg-sidebar sticky top-0 h-dvh">
         <div className="px-3 pt-3 pb-2">
           {/* 左上角 BOS 標誌：點一下＝重新整理（像 Threads）。載入中字母變灰、一個接一個起伏；資料回來後依序從模糊浮上來變清楚 */}
           <motion.button
@@ -148,8 +150,8 @@ export function Shell({
             whileTap={{ scale: 0.9 }}
             transition={{ type: "spring", stiffness: 700, damping: 20, mass: 0.6 }}
             className="flex items-center h-14 px-3 rounded-[14px] hover:bg-hover state-transition focus-ring"
-            title={`${workspace}・${roleLabel}（點一下重新整理）`}
-            aria-label={`重新整理（${workspace}）`}
+            title={`${workspace}・${roleLabel}${t("（點一下重新整理）")}`}
+            aria-label={t("重新整理（{name}）", { name: workspace })}
           >
             <span className="ws-name flex">
               <BrandMark
@@ -163,10 +165,10 @@ export function Shell({
 
         <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-3 flex flex-col gap-5">
           <NavGroup label={navLabel} items={nav} pathname={pathname} onRefresh={refresh} />
-          {secondary.length ? <NavGroup label="管理" items={secondary} pathname={pathname} onRefresh={refresh} /> : null}
+          {secondary.length ? <NavGroup label={t("管理")} items={secondary} pathname={pathname} onRefresh={refresh} /> : null}
           {locked && locked.length > 0 ? (
             <div className="flex flex-col gap-0.5">
-              <span className="label-caps px-3 pb-1">未開通</span>
+              <span className="label-caps px-3 pb-1">{t("未開通")}</span>
               {locked.map((l) => <LockedItem key={l.label} label={l.label} note={l.note} />)}
             </div>
           ) : null}
@@ -174,7 +176,7 @@ export function Shell({
 
         {/* 左下角：商家標誌＋完整名稱一行顯示；切換、深淺、登出放在名稱下面。不顯示 Email（滑鼠移上去才看得到登入帳號） */}
         <div className="mx-3 mb-3 px-2.5 py-2.5 rounded-[14px] flex items-start gap-3">
-          <span className="pt-0.5" title={footerNote ? `登入帳號：${footerNote}` : undefined}>
+          <span className="pt-0.5" title={footerNote ? t("登入帳號：{email}", { email: footerNote }) : undefined}>
             <WorkspaceMark name={workspace} logoUrl={logoUrl} color={primaryColor} size={36} />
           </span>
           <span className="flex flex-col min-w-0 flex-1">
@@ -182,13 +184,13 @@ export function Shell({
             <span className="text-[12px] text-muted-foreground leading-tight mt-0.5 truncate">{roleLabel}</span>
             <span className="flex items-center gap-1 mt-1.5 -ml-1.5">
               {canSwitch ? (
-                <Link href="/select" className="size-8 inline-flex items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-ring state-transition" aria-label="切換工作區" title="切換工作區">
+                <Link href="/select" className="size-8 inline-flex items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-ring state-transition" aria-label={t("切換工作區")} title={t("切換工作區")}>
                   <ChevronsUpDown size={16} strokeWidth={1.8} aria-hidden="true" />
                 </Link>
               ) : null}
               <ThemeToggle className="size-8" />
               <form action="/auth/logout" method="post" className="flex">
-                <button className="size-8 inline-flex items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-ring state-transition" aria-label="登出" title="登出">
+                <button className="size-8 inline-flex items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-ring state-transition" aria-label={t("登出")} title={t("登出")}>
                   <LogOut size={16} strokeWidth={1.8} aria-hidden="true" />
                 </button>
               </form>
@@ -234,7 +236,7 @@ export function Shell({
 
       {/* 手機版：底部導覽（拇指可及） */}
       <nav
-        aria-label="主選單"
+        aria-label={t("主選單")}
         className="md:hidden fixed inset-x-0 bottom-0 z-10 bg-background/85 backdrop-blur-xl grid pb-[env(safe-area-inset-bottom)] no-callout"
         style={{ gridTemplateColumns: `repeat(${mobileTabs.length}, minmax(0, 1fr))` }}
       >
@@ -376,6 +378,7 @@ function SideLink({
  * 側邊欄會捲動、會裁掉超出的內容，所以小視窗用 fixed 定位，貼在項目右邊。
  */
 function LockedItem({ label, note }: { label: string; note: string }) {
+  const t = useT();
   const ref = useRef<HTMLSpanElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const show = () => {
@@ -403,7 +406,7 @@ function LockedItem({ label, note }: { label: string; note: string }) {
         >
           <span className="flex items-center gap-1.5 text-[14px] font-semibold text-foreground">{label}</span>
           <span className="block mt-1.5 text-[13px] leading-relaxed text-subtle-foreground whitespace-normal">{note}</span>
-          <span className="block mt-3 text-[12px] text-muted-foreground">想開通的話，請聯絡我們。</span>
+          <span className="block mt-3 text-[12px] text-muted-foreground">{t("想開通的話，請聯絡我們。")}</span>
         </span>
       ) : null}
     </span>
